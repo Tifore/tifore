@@ -1,0 +1,70 @@
+name: Nightly ARM64
+
+on:
+  schedule:
+    - cron: '17 4 * * *'
+      timezone: Europe/Paris
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source:
+    name: Select source revision
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.revision.outputs.sha }}
+    steps:
+      - name: Pin the source commit
+        id: revision
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Scheduled runs must test develop even if main becomes the default branch.
+          if ($env:GITHUB_EVENT_NAME -eq 'schedule' -and $env:GITHUB_REF_NAME -ne 'develop') {
+              $sha = & gh api "repos/$env:GITHUB_REPOSITORY/commits/develop" --jq '.sha'
+              if ($LASTEXITCODE -ne 0) { throw 'Could not resolve develop' }
+          } else {
+              $sha = $env:GITHUB_SHA
+          }
+          if ($sha -notmatch '^[0-9a-f]{40}$') { throw 'Invalid source commit SHA' }
+          Write-Host "Testing commit $sha"
+          Write-Host "::notice::Tifore nightly source SHA: $sha"
+          "sha=$sha" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+
+  build:
+    name: macOS ARM64 (Apple Clang) / Debug + Release
+    needs: source
+    runs-on: macos-26
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.source.outputs.sha }}
+          persist-credentials: false
+
+      - name: Verify native ARM64 runner
+        run: |
+          $architecture = & uname -m
+          if ($LASTEXITCODE -ne 0 -or $architecture -ne 'arm64' -or $env:RUNNER_ARCH -ne 'ARM64') {
+              throw "Expected a native macOS ARM64 runner"
+          }
+
+      - name: Install CMake 4.5.2
+        env:
+          CMAKE_ARCHIVE: cmake-4.5.2-macos-universal.tar.gz
+        run: ./.github/scripts/install-cmake.ps1
+
+      - name: Configure, build and test
+        env:
+          BUILD_TYPE: Debug + Release
+        run: ./.github/scripts/build-and-test.ps1

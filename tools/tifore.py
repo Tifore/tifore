@@ -9,6 +9,8 @@ import subprocess
 import sys
 import unicodedata
 
+from versions import parse_version
+
 REPOSITORY = "Tifore/tifore"
 ROOT = Path(__file__).resolve().parents[1]
 MIN_FLOW = (2, 1, 0)
@@ -501,6 +503,16 @@ def require_passing_checks(number):
         raise ToolError("Expected CI checks have not all succeeded. No completion update.")
 
 
+def require_merged_push(pr):
+    # A passing PR check does not prove that the merge commit passed.
+    from github_admin import get, green_push
+    try:
+        if not green_push(get, pr["baseRefName"], (pr.get("mergeCommit") or {}).get("oid")):
+            raise ToolError("Wait for a complete green CI push on the merge commit before completing the issue.")
+    except (RuntimeError, subprocess.TimeoutExpired) as error:
+        raise ToolError("Cannot verify the push after merge. The issue stays unchanged.") from error
+
+
 def project_snapshot():
     # Match the entire active/archived Project by identity, not a capped list.
     # This is read-only and uses the user's authenticated gh session.
@@ -559,7 +571,7 @@ def related_issue(pr, number):
     # the issue; body text can never select an issue or authorize completion.
     _, name, _, _ = pr_topic(pr)
     selected = pr_issue_number(name, number)
-    if not re.search(rf"(?im)^(?:Refs|Closes) #{selected}[ \t]*$", pr["body"]):
+    if not re.search(rf"(?im)^(?:Refs|Closes) #{selected}[ \t]*\r?$", pr["body"]):
         raise ToolError("PR has no explicit Refs or Closes line for the selected issue.")
     return get_issue(selected)
 
@@ -574,6 +586,8 @@ def tracking_plan(args):
         raise ToolError("Completion requires a merged PR and explicit --issue.")
     if state == "MERGED":
         require_passing_checks(args.number)
+        if args.complete:
+            require_merged_push(pr)
         target = "Done"
     else:
         target = "In Progress" if pr["isDraft"] or pr["reviewDecision"] == "CHANGES_REQUESTED" else "In Review"
@@ -709,6 +723,47 @@ def cleanup(args):
     return 0
 
 
+def version_branch(args):
+    """Only start a reviewed version branch. Never publish or tag here."""
+    kind, version = args.command, args.version
+    _, suffix = parse_version(version)
+    if suffix.startswith("nightly.") or (kind == "hotfix" and suffix):
+        raise ToolError("Nightlies use the package workflow. Hotfixes require X.Y.Z.")
+    source = "develop" if kind == "release" else "main"
+    branch = f"{kind}/{version}"
+    check_repository()
+    check_origin()
+    flow_version()
+    require_flow_sync()
+    require_clean()
+    expected = {"parent": "main", "startPoint": source, "prefix": kind + "/", "tagprefix": "v"}
+    for key, value in expected.items():
+        if git("config", "--file", str(ROOT / ".gitflow"), "--get",
+               f"gitflow.branch.{kind}.{key}").stdout.strip() != value:
+            raise ToolError("Unexpected shared version branch configuration")
+    tag = "refs/tags/v" + version
+    if branch_exists(branch) or git("show-ref", "--verify", "--quiet", tag, check=False).returncode == 0:
+        raise ToolError("Version branch or tag already exists locally")
+    if git("ls-remote", "--refs", "origin", "refs/heads/" + branch, tag).stdout.strip():
+        raise ToolError("Version branch or tag already exists on origin")
+    print(f"Plan: {branch} from {source}, PR to main, future tag v{version}")
+    if args.preview:
+        print("Preview only. No branch or tag created.")
+        return 0
+    if not args.yes and not confirm("Fetch and start this local version branch?"):
+        print("Cancelled.")
+        return 0
+    git("fetch", "origin", f"refs/heads/{source}:refs/remotes/origin/{source}", live=True)
+    head = git("rev-parse", "HEAD").stdout.strip()
+    if git("branch", "--show-current").stdout.strip() != source or head != remote_head(source):
+        raise ToolError(f"Switch to {source} and fast-forward it before starting.")
+    git("flow", kind, "start", version, "--no-fetch", "--no-worktree", live=True)
+    if git("branch", "--show-current").stdout.strip() != branch or git("rev-parse", "HEAD").stdout.strip() != head:
+        raise ToolError("Unexpected Git Flow result. Inspect the branch and its starting commit.")
+    print("Review the CMake version. Open a PR to main with gh. Do not run finish.")
+    return 0
+
+
 def positive_int(value):
     number = int(value)
     if number < 1:
@@ -721,12 +776,28 @@ def actions(parser):
     parser.add_argument("--yes", action="store_true", help="Explicitly approve the proposed changes")
 
 
+def verify(args):
+    flags = [flag for flag in ("--tools-only", "--full", "--format", "--github")
+             if getattr(args, flag[2:].replace("-", "_"))]
+    return run(sys.executable, "-B", "tools/verify.py", *flags, live=True, check=False).returncode
+
+
 def main(argv=None):
     if sys.version_info < (3, 11):
         raise SystemExit("Python 3.11 or newer is required.")
     parser = argparse.ArgumentParser(prog="git tifore", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("doctor", help="Check required development tools").set_defaults(handler=doctor)
+    p = commands.add_parser("verify", help="Run local verification, optionally followed by GitHub inventory")
+    choice = p.add_mutually_exclusive_group()
+    choice.add_argument("--tools-only", action="store_true", help="Skip native builds")
+    choice.add_argument("--full", action="store_true", help="Verify base and RC builds")
+    p.add_argument("--format", action="store_true", help="Require clang-format")
+    p.add_argument("--github", action="store_true", help="Also read GitHub settings with gh")
+    p.set_defaults(handler=verify)
+    p = commands.add_parser("audit", help="Read GitHub settings and automation evidence")
+    p.set_defaults(handler=lambda _: run(sys.executable, "-B", "tools/github_admin.py", "audit",
+                                         live=True, check=False).returncode)
     p = commands.add_parser("setup", help="Install the local alias and review Git Flow sync")
     actions(p); p.set_defaults(handler=setup)
     p = commands.add_parser("issues", help="List open issues"); p.add_argument("--limit", type=positive_int, default=30); p.set_defaults(handler=issues)
@@ -751,6 +822,11 @@ def main(argv=None):
     p = commands.add_parser("cleanup", help="Safely remove a merged local regular topic after remote deletion")
     p.add_argument("number", type=positive_int, help="Merged pull request number")
     actions(p); p.set_defaults(handler=cleanup)
+    for kind in ("release", "hotfix"):
+        p = commands.add_parser(kind, help=f"Start a local {kind} branch without publishing")
+        p.add_argument("version", help="Version without the v prefix")
+        actions(p)
+        p.set_defaults(handler=version_branch)
     args = parser.parse_args(argv)
     try:
         return args.handler(args)

@@ -52,3 +52,17 @@ constraints; a successful retry request is not a guarantee of runner
 availability. Scheduled workflows can be disabled by GitHub after extended
 repository inactivity. To stop automated re-runs, disable the retry workflow
 in Actions; ordinary CI and nightly validation remain separate.
+
+## Release checks and scheduling evidence
+
+Linux Debug discovers all offline tests under `tools/tests` and `.github/scripts`.
+Each native Release job installs and smoke-tests the local package. A separate
+[manual package workflow](releases.md) retains artifacts. The ARM64 nightly checks
+its package locally without publishing it.
+
+To inspect scheduled runs, use `python -B tools/github_admin.py audit`.
+For a run ID, inspect `gh run view ID --json event,headSha,attempt,conclusion,jobs`.
+Compare the attempted job, source revision and runner acquisition annotation.
+A manually dispatched run does not establish that the schedule fired. Queue
+delays do not prove a compiler failure. Retain the five-retry ceiling and leave
+download, compilation and test failures for manual diagnosis.

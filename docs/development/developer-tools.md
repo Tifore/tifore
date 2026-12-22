@@ -164,7 +164,9 @@ The GitHub CLI session must already have the appropriate project scope and
 permissions. A missing permission never prompts for or stores a token.
 
 On a merged PR, `track-pr` checks the five CI matrix jobs and updates the PR
-card to Done. A mere issue reference does not complete the issue. Only when
+card to Done. The optional `--complete` also requires a successful CI push
+on the exact merge commit before completing the issue. A reference alone
+does not complete the issue. Only when
 the intended work is fully completed and explicitly approved, run
 `git tifore track-pr <pr-number> --issue <issue-number> --complete --preview`,
 then remove preview after reviewing the plan. Done may close that issue via
@@ -206,8 +208,9 @@ Resolve exceptional cases manually; there is no reset or force-delete.
 The helper implements onboarding, diagnostics, issue inspection, guided local
 branch creation, ordinary-topic PR publication, opt-in Project tracking and
 verified post-merge local cleanup. Project changes require an authenticated
-maintainer. Release/hotfix/support flows, fork-based publishing and server-side
-lifecycle automation independent of the helper remain separate work.
+maintainer. See [version branches](releases.md) for the release and hotfix helpers and
+[Project automation](project-automation.md) for the optional server workflow.
+Use normal Git commands for forks and support branches.
 
 Run the isolated tests with:
 
@@ -227,5 +230,19 @@ bash tools/tests/test_setup.sh
 
 ```powershell
 .\tools\tests\test_setup.ps1
-``` The helper is intended for Windows, Linux and macOS; real terminal
+```
+
+The helper is intended for Windows, Linux and macOS; real terminal
 setup/start tests must be confirmed on each platform.
+
+## Verification and administration
+
+Run `git tifore verify --full --github` for the local suite followed by a
+read-only GitHub inventory. Without the alias use `python -B tools/verify.py --full --github`.
+Omit `--github` to work offline. Run `git tifore audit` for the inventory only.
+A complete inventory can still contain pending workflows and unverified settings.
+
+`--full` adds an isolated rc.1 build and channel validation to the base build.
+Use `--tools-only` instead for Python and bootstrap tests. Use `--format`
+when clang-format is on PATH. Refer to [branch protection](branch-protection.md)
+before proposing a ruleset. Standard contributions require no App credentials.

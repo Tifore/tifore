@@ -89,5 +89,7 @@ maintainers can opt in to Project tracking with `git tifore pr --track` or
 is explicit and a mere reference does not authorize completion. A checked merge
 and explicit `--complete` are required for an issue Done update. Review the
 [developer helper guide](developer-tools.md) for all safeguards. The labeler
-and native Project auto-add remain separate; server-side lifecycle automation
-independent of the helper is not yet implemented.
+and native Project auto-add remain separate. The optional
+[Project lifecycle workflow](project-automation.md) must be enabled by an
+administrator. Review [branch rules](branch-protection.md) and
+[version branch procedures](releases.md) before changing permanent branches.

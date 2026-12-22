@@ -68,3 +68,6 @@ jobs:
         env:
           BUILD_TYPE: Debug + Release
         run: ./.github/scripts/build-and-test.ps1
+
+      - name: Smoke-test native ARM64 package
+        run: python3 -B tools/package.py --target macos-arm64

@@ -37,6 +37,8 @@ Le compilateur ne permet pas encore de compiler les fichiers source `.tfr`.
 
 ## Contribuer
 
+Consultez le [guide de vérification en français](docs/development/verification.fr.md) et le [guide de contribution](CONTRIBUTING.md). Depuis la racine du dépôt, lancez `python -B tools/verify.py` sous Windows ou `python3 -B tools/verify.py` sous Linux et macOS.
+
 Pour une expérience de développement guidée, consultez la documentation de l’[outil de développement Tifore](docs/development/developer-tools.md) (facultatif, en anglais). Git Flow et GitHub restent utilisables directement.
 
 ## Licence

@@ -48,6 +48,21 @@ jobs:
         if: matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug'
         run: python3 -B .github/scripts/test_retry_infrastructure.py
 
+      - name: Test developer helper
+        if: matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug'
+        run: python3 -B tools/tests/test_tifore.py
+
+      - name: Test POSIX bootstrap
+        if: (matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug') || matrix.platform.runner == 'macos-26-intel'
+        shell: bash
+        run: |
+          bash -n setup.sh
+          bash tools/tests/test_setup.sh
+
+      - name: Test Windows bootstrap
+        if: matrix.platform.runner == 'windows-2025' && matrix.build_type == 'Debug'
+        run: ./tools/tests/test_setup.ps1
+
       - name: Install CMake 4.5.2
         env:
           CMAKE_ARCHIVE: ${{ matrix.platform.cmake_archive }}

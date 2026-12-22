@@ -35,6 +35,10 @@ Tifore est actuellement en phase de développement initial. L'environnement de c
 
 Le compilateur ne permet pas encore de compiler les fichiers source `.tfr`.
 
+## Contribuer
+
+Pour une expérience de développement guidée, consultez la documentation de l’[outil de développement Tifore](docs/development/developer-tools.md) (facultatif, en anglais). Git Flow et GitHub restent utilisables directement.
+
 ## Licence
 
 Tifore est distribué sous la licence Apache 2.0. Consultez le fichier [LICENSE](LICENSE) pour plus d'informations.

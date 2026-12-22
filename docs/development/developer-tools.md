@@ -1,0 +1,167 @@
+# Tifore developer helper
+
+The optional `git tifore` command is a local wrapper around Git, Git Flow Next
+and GitHub CLI. It is not the Tifore compiler, a global plugin, or a replacement
+for Git Flow. Contributors can use the normal tools directly.
+
+## Requirements and setup
+
+- Python 3.11 or newer (standard library only).
+- Git and Git Flow Next 2.1.0 or newer; legacy git-flow is not supported.
+- GitHub CLI (`gh`) and a user-authenticated session for issue reads.
+
+### Start without Python
+
+Run the bootstrap from a trusted checkout. On Windows (PowerShell):
+
+```powershell
+.\setup.ps1 -Check
+.\setup.ps1
+```
+
+On Linux and macOS (Bash):
+
+```sh
+bash setup.sh --check
+bash setup.sh
+```
+
+The check modes report missing tools without installing anything, changing PATH
+or creating an alias. Normal setup asks before each installation: WinGet on
+Windows, apt/dnf on Linux, and Homebrew on macOS, if already available. Existing
+supported tools are kept. Unsupported package managers, insufficient Python
+versions in distribution repositories, and missing package managers require
+manual setup. Package managers may request their own permissions or confirmation.
+The scripts do not install Homebrew, change package repositories or upgrade
+existing supported tools.
+
+When needed, Git Flow Next 2.1.0 is downloaded from its official GitHub release
+with the SHA-256 digest pinned per platform and architecture. No existing binary
+is overwritten. Windows offers a separate confirmation to add its per-user
+directory to PATH. Linux/macOS install to `~/.local/bin` and print a PATH command;
+no shell startup file is edited. If Git resolves legacy git-flow, resolve PATH
+before retrying. Reopen the terminal after installation if needed and run setup
+again. A missing tool or incomplete installation returns a nonzero exit code.
+
+After the dependencies are present, the script delegates local configuration to
+the Python helper and runs its doctor. Authentication is separate: use
+`gh auth login` if needed. CMake, Ninja, LLVM and an IDE are not installed by
+these scripts.
+
+### Configure manually with an existing Python
+
+Install the alias **for this clone only**. On Windows use `python`; on Linux
+and macOS use `python3` (or your installed Python 3):
+
+```sh
+python3 tools/tifore.py setup --preview
+python3 tools/tifore.py setup
+```
+
+Setup previews the local Git alias and any required `.gitflow` synchronization,
+then asks for confirmation before writing. It will not overwrite an existing
+unrelated alias, install executables, modify PATH or enable Git Flow hooks.
+`--yes` explicitly approves local changes; `--preview` is read-only. The alias
+runs the script from the checked-out branch, so only run it on code you trust.
+When Python is moved or removed, review the alias manually before reinstalling.
+If you do not want the alias, invoke `python3 tools/tifore.py` directly.
+
+```sh
+git tifore doctor
+```
+
+Doctor checks Git, Python, the git-flow-next version, shared configuration and
+GitHub CLI authentication. The CMake and Ninja PATH checks are advisory because
+CLion may use bundled executables. Follow the diagnostic messages if a tool is
+missing or `gh auth login` is required. No package is downloaded automatically.
+
+## From an issue to a branch
+
+```sh
+git tifore issues
+git tifore issue 12
+git tifore start 12 --preview
+git tifore start 12 --type chore
+```
+
+The helper reads the issue from Tifore/tifore. It proposes a regular topic type
+from its labels (bug, CI, build, documentation, refactoring, performance, testing,
+maintenance, experimental, enhancement, in that order), defaulting to `feature`.
+The issue number and normalized title form the branch name. `--type` overrides
+that suggestion. The shared `.gitflow` file remains the source of truth for the
+branch type, prefix and base. If the mapping differs from the expected regular
+workflow, the helper stops rather than guessing.
+
+The preview performs no branch change. The real start requires explicit
+confirmation, a clean working tree and the canonical repository as `origin`.
+It checks for duplicate local and remote topic names, fetches `develop`, permits
+only a fast-forward of the local base, and delegates topic creation to the real
+`git flow <type> start` command. It never resets a divergent branch, stashes
+changes, publishes a branch or mutates an issue. If there is a partial failure,
+inspect `git status` before proceeding. Fork-based guided start, release/hotfix
+and support flows are not implemented yet; use normal Git Flow for these cases.
+
+## From committed work to a pull request
+
+Commit your changes normally. To preview the PR (including the issue's
+milestone and the real destination from .gitflow):
+
+```sh
+git tifore pr 12 --title "chore: improve developer workflow" --summary "Add guided pull request creation" --test "Offline helper tests passed" --preview
+```
+
+Repeat `--summary` and `--test` for multiple entries. If no test is supplied,
+the generated description says "Not run"; never claim unperformed tests.
+The issue number may be omitted on a numbered branch such as
+`chore/12-developer-workflow`. An explicit conflicting number is rejected.
+Use `--draft` if review is not yet requested.
+
+Remove `--preview` when you have reviewed the plan and the working tree is
+clean. The helper confirms before publishing through Git Flow Next and
+uses GitHub CLI to create the PR. No force push, fork creation, merge or
+automatic commit is performed. If the branch is already published at the
+same commit, publication is skipped. If the remote differs, reconcile
+manually first. Existing open PRs are reported instead of recreated or edited.
+If GitHub creation fails after publication, check GitHub before retrying.
+The preview makes read-only remote requests; it does not fetch or push.
+The actual publish checks for committed work not yet in the target branch
+and revalidates the topic and remote after confirmation.
+
+By default, the description contains `Refs #12`: a reference, not a
+Development closing link. Only request `--closes` when that issue is fully
+addressed and the target is GitHub's default branch. The helper refuses
+`--closes` for draft PRs or a non-default destination. When `main` becomes
+the default branch, ordinary PRs to `develop` must use references until an
+explicit lifecycle policy exists. Always review issue state and PR links
+on GitHub. Labels and Project auto-add remain the responsibility of the
+configured GitHub workflows. Status automation, merges and cleanup are
+separate increments.
+
+## Scope and tests
+
+The helper implements onboarding, diagnostics, issue inspection, guided local
+branch creation and regular-topic PR publication. It inherits the selected
+issue's milestone and builds an explicit description. Project status updates,
+release/hotfix/support flows, fork-based publishing and post-merge cleanup are
+not yet automated.
+
+Run the isolated tests with:
+
+```sh
+python3 -B tools/tests/test_tifore.py
+```
+
+The Linux Debug CI job runs these tests and the Bash bootstrap tests; macOS
+Intel also runs the Bash tests. Windows Debug runs the PowerShell bootstrap
+tests. No installation, download,
+authentication or PATH change occurs in these tests.
+
+```sh
+bash -n setup.sh
+bash tools/tests/test_setup.sh
+```
+
+```powershell
+.\tools\tests\test_setup.ps1
+``` The helper is intended for Windows, Linux and macOS; real terminal
+setup/start tests must be confirmed on each platform.

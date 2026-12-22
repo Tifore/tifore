@@ -16,6 +16,9 @@ git pull --ff-only origin develop
 git flow chore start document-pr-workflow
 ```
 
+The optional [developer helper](developer-tools.md) can inspect issues and create
+a focused topic branch with Git Flow Next. The manual workflow remains supported.
+
 Keep each branch focused on one task. The shared `.gitflow` file defines
 the branch types, their parents and their merge strategies.
 
@@ -26,6 +29,10 @@ Commit your changes and publish the topic branch:
 ```sh
 git flow publish
 ```
+
+Alternatively, use `git tifore pr` with explicit title, summary and tests to
+preview and publish in one guided step, as described in the
+[developer helper guide](developer-tools.md).
 
 Open a pull request on GitHub and check the destination.
 
@@ -46,7 +53,8 @@ identify affected areas. Manually assigned labels are preserved.
 ## Review and merge
 
 Wait for the required builds and tests to pass. The current CI covers
-Windows x64, Linux x64 and macOS ARM64, in Debug and Release.
+Windows x64, Linux x64 and macOS Intel x64, in Debug and Release.
+A separate [nightly workflow](continuous-integration.md) validates macOS ARM64.
 Resolve any issues before merging.
 
 Merge using a merge commit on GitHub rather than running
@@ -72,5 +80,7 @@ The Tifore Development project tracks work through Backlog, Todo,
 In Progress, In Review and Done. Pull requests and issues are separate
 items, and their statuses may currently require manual updates.
 
-Further automation of pull request creation, milestone inheritance,
-issue linking and status synchronization is planned.
+The optional helper creates PR descriptions and inherits milestones. The
+labeler and Project auto-add remain separate. Further automation of status
+synchronization and issue lifecycle is planned; a mere reference must not
+close an issue.

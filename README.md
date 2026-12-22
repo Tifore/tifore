@@ -35,6 +35,10 @@ Tifore is currently in its initial development stage. The build and debugging en
 
 The compiler cannot compile `.tfr` source files yet.
 
+## Contributing
+
+For a guided development workflow, see the optional [Tifore developer helper](docs/development/developer-tools.md). Standard Git Flow and GitHub workflows remain supported.
+
 ## License
 
 Tifore is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.

@@ -31,7 +31,7 @@ jobs:
           - build_type: Debug + Release
             platform:
               name: macOS ARM64 (Apple Clang)
-              runner: macos-15
+              runner: macos-26-intel
               cmake_archive: cmake-4.5.2-macos-universal.tar.gz
 
     defaults:

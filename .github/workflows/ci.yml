@@ -14,7 +14,7 @@ jobs:
   build:
     name: ${{ matrix.platform.name }} / ${{ matrix.build_type }}
     runs-on: ${{ matrix.platform.runner }}
-    timeout-minutes: 20
+    timeout-minutes: ${{ matrix.build_type == 'Debug + Release' && 40 || 20 }}
     strategy:
       fail-fast: false
       matrix:
@@ -26,9 +26,13 @@ jobs:
           - name: Linux x64 (GCC)
             runner: ubuntu-26.04
             cmake_archive: cmake-4.5.2-linux-x86_64.tar.gz
-          - name: macOS ARM64 (Apple Clang)
-            runner: macos-26
-            cmake_archive: cmake-4.5.2-macos-universal.tar.gz
+        # One macOS runner builds and tests both configurations.
+        include:
+          - build_type: Debug + Release
+            platform:
+              name: macOS x64 (Apple Clang)
+              runner: macos-26-intel
+              cmake_archive: cmake-4.5.2-macos-universal.tar.gz
 
     defaults:
       run:
@@ -115,14 +119,31 @@ jobs:
           $ctest = Join-Path (Split-Path -Parent $cmake) $ctestName
           Invoke-Checked $cmake @('--version')
           Invoke-Checked 'ninja' @('--version')
-          $build = "build/$env:BUILD_TYPE"
-          $configuration = @('-S', '.', '-B', $build, '-G', 'Ninja',
-              "-DCMAKE_BUILD_TYPE=$env:BUILD_TYPE", "-DCMAKE_TRY_COMPILE_CONFIGURATION=$env:BUILD_TYPE", '-DBUILD_TESTING=ON')
-          if ($IsWindows) {
-              # Keep debug information in object files during CI compilation.
-              # This avoids dependency on the shared MSVC PDB manager.
-              $configuration += '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded'
+          $buildTypes = if ($env:BUILD_TYPE -eq 'Debug + Release') { @('Debug', 'Release') } else { @($env:BUILD_TYPE) }
+          $failedConfigurations = @()
+
+          foreach ($buildType in $buildTypes) {
+              Write-Host "::group::$buildType - Configure, build and test"
+              try {
+                  $build = "build/$buildType"
+                  $configuration = @('-S', '.', '-B', $build, '-G', 'Ninja',
+                      "-DCMAKE_BUILD_TYPE=$buildType", "-DCMAKE_TRY_COMPILE_CONFIGURATION=$buildType", '-DBUILD_TESTING=ON')
+                  if ($IsWindows) {
+                      # Keep debug information in object files during CI compilation.
+                      # This avoids dependency on the shared MSVC PDB manager.
+                      $configuration += '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded'
+                  }
+                  Invoke-Checked $cmake $configuration
+                  Invoke-Checked $cmake @('--build', $build, '--parallel')
+                  Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
+              } catch {
+                  Write-Warning "$buildType failed: $_"
+                  $failedConfigurations += $buildType
+              } finally {
+                  Write-Host '::endgroup::'
+              }
           }
-          Invoke-Checked $cmake $configuration
-          Invoke-Checked $cmake @('--build', $build, '--parallel')
-          Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
+
+          if ($failedConfigurations.Count -gt 0) {
+              throw "Failed configurations: $($failedConfigurations -join ', ')"
+          }

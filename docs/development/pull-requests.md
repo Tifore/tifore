@@ -71,6 +71,9 @@ git fetch --prune
 git status
 ```
 
+Alternatively, use `git tifore cleanup <pr-number>` after remote deletion
+for verified local cleanup.
+
 Keep the related issue open if additional work or validation is needed.
 Move it to Done only when its work is complete.
 
@@ -80,7 +83,11 @@ The Tifore Development project tracks work through Backlog, Todo,
 In Progress, In Review and Done. Pull requests and issues are separate
 items, and their statuses may currently require manual updates.
 
-The optional helper creates PR descriptions and inherits milestones. The
-labeler and Project auto-add remain separate. Further automation of status
-synchronization and issue lifecycle is planned; a mere reference must not
-close an issue.
+The optional helper creates PR descriptions and inherits milestones. Authorized
+maintainers can opt in to Project tracking with `git tifore pr --track` or
+`git tifore track-pr <pr-number> --issue <issue-number>`. The issue number
+is explicit and a mere reference does not authorize completion. A checked merge
+and explicit `--complete` are required for an issue Done update. Review the
+[developer helper guide](developer-tools.md) for all safeguards. The labeler
+and native Project auto-add remain separate; server-side lifecycle automation
+independent of the helper is not yet implemented.

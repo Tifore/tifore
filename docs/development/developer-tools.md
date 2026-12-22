@@ -85,8 +85,10 @@ git tifore start 12 --type chore
 ```
 
 The helper reads the issue from Tifore/tifore. It proposes a regular topic type
-from its labels (bug, CI, build, documentation, refactoring, performance, testing,
-maintenance, experimental, enhancement, in that order), defaulting to `feature`.
+from its labels (bug, CI, build, refactoring, performance, maintenance, experimental,
+enhancement, documentation, testing, in that order), defaulting to `feature`.
+Testing and documentation labels often describe secondary work in a feature,
+so they no longer override enhancement.
 The issue number and normalized title form the branch name. `--type` overrides
 that suggestion. The shared `.gitflow` file remains the source of truth for the
 branch type, prefix and base. If the mapping differs from the expected regular
@@ -134,16 +136,78 @@ addressed and the target is GitHub's default branch. The helper refuses
 the default branch, ordinary PRs to `develop` must use references until an
 explicit lifecycle policy exists. Always review issue state and PR links
 on GitHub. Labels and Project auto-add remain the responsibility of the
-configured GitHub workflows. Status automation, merges and cleanup are
-separate increments.
+configured GitHub workflows. Project synchronization and cleanup are described below; merging remains
+a separate GitHub operation.
+
+## Track a pull request in Tifore Development
+
+Authorized maintainers can sync the Project status (first preview):
+
+```sh
+git tifore track-pr 20 --issue 12 --preview
+git tifore track-pr 20 --issue 12
+```
+
+Open ready PRs move to In Review, while drafts or changes-requested PRs
+move to In Progress. The PR card is selected by its exact URL.
+An issue card is updated only if the maintainer explicitly passes its number
+and the PR contains the matching reference. PR body text never selects an
+issue or authorizes closing one. Reopened cards reset through the native
+Project workflow; an unexpected Done card is preserved for manual review.
+Closed-without-merge PRs are not marked Done by this helper.
+
+Add `--track` to the PR creation command to request the same Project update
+immediately after creation. This is opt-in because not every contributor
+has organization Project write access. Native Project automation adds the
+cards; if it is still processing, wait briefly and retry `track-pr`.
+The GitHub CLI session must already have the appropriate project scope and
+permissions. A missing permission never prompts for or stores a token.
+
+On a merged PR, `track-pr` checks the five CI matrix jobs and updates the PR
+card to Done. A mere issue reference does not complete the issue. Only when
+the intended work is fully completed and explicitly approved, run
+`git tifore track-pr <pr-number> --issue <issue-number> --complete --preview`,
+then remove preview after reviewing the plan. Done may close that issue via
+native automation. Never use `--complete` for issue #12 while more lifecycle
+work is planned. Missing or unsuccessful required CI jobs, missing or
+archived cards, unrelated issues and stale plans stop the update.
+If a later edit fails, rerun the plan to update only remaining items.
+The helper does not write to unrelated cards.
+
+Native Project workflows still operate independently. The privileged
+server-side automation for PR events outside this helper, including forks,
+is not implemented; no GitHub App or broad token is introduced here.
+Only regular same-repository topics targeting their configured parent
+are supported in this increment.
+
+## Clean up after a checked merge
+
+After merging on GitHub and deleting the remote topic branch (or enabling
+automatic deletion in repository settings):
+
+```sh
+git tifore cleanup 20 --preview
+git tifore cleanup 20
+```
+
+The preview never fetches, switches or deletes. The real command requires a
+merged PR and successful CI, a clean working tree, and the topic or parent
+checked out. It fetches and prunes remote-tracking references, checks that
+both PR head and merge commit are ancestors of the parent, verifies no
+unmerged local commits in the topic or parent, fast-forwards the parent
+and delegates local deletion to Git Flow Next without force, remote
+deletion or worktree directory removal. It refuses cleanup if a different
+worktree has checked out the topic, the published branch still exists, or
+the PR merge was a squash/rebase that does not retain the original commits.
+Resolve exceptional cases manually; there is no reset or force-delete.
 
 ## Scope and tests
 
 The helper implements onboarding, diagnostics, issue inspection, guided local
-branch creation and regular-topic PR publication. It inherits the selected
-issue's milestone and builds an explicit description. Project status updates,
-release/hotfix/support flows, fork-based publishing and post-merge cleanup are
-not yet automated.
+branch creation, ordinary-topic PR publication, opt-in Project tracking and
+verified post-merge local cleanup. Project changes require an authenticated
+maintainer. Release/hotfix/support flows, fork-based publishing and server-side
+lifecycle automation independent of the helper remain separate work.
 
 Run the isolated tests with:
 

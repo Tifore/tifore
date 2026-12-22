@@ -16,6 +16,8 @@ ISSUE_FIELDS = "number,title,state,labels,milestone,url,assignees"
 # Regular topic branches only. Releases, hotfixes and support need their own flow.
 TOPICS = ("bugfix", "ci", "build", "docs", "refactor", "perf", "test",
           "chore", "experiment", "feature")
+TOPIC_PRIORITY = ("bugfix", "ci", "build", "refactor", "perf", "chore",
+                  "experiment", "feature", "docs", "test")
 LABEL_TYPES = {"bug": "bugfix", "ci": "ci", "build": "build",
                "documentation": "docs", "refactoring": "refactor",
                "performance": "perf", "testing": "test", "maintenance": "chore",
@@ -209,7 +211,7 @@ def branch_plan(issue, topic=None):
         raise ToolError("The issue is closed. Refusing to start new work.")
     labels = issue_labels(issue)
     if topic is None:
-        topic = next((candidate for candidate in TOPICS
+        topic = next((candidate for candidate in TOPIC_PRIORITY
                       if any(LABEL_TYPES.get(label) == candidate for label in labels)), "feature")
     name = f"{issue['number']}-{slugify(issue['title'])}"
     values = topic_config(topic)
@@ -376,6 +378,9 @@ def create_pr(args):
     print("Title:", args.title)
     print("Milestone:", json.dumps(milestone, ensure_ascii=True))
     print(body)
+    if getattr(args, "track", False):
+        print("After creation, request Project status updates for the PR and issue.")
+        project_snapshot()  # Read-only permission/configuration preflight.
     existing = open_prs(branch)
     if existing:
         if len(existing) != 1 or existing[0]["baseRefName"] != base:
@@ -436,7 +441,271 @@ def create_pr(args):
     except ToolError as error:
         raise ToolError("PR creation failed after publication. Check GitHub; rerun safely if no PR exists.") from error
     print("Created PR:", json.dumps(url))
-    print("Review the linked issue and CI on GitHub before merging.")
+    print("Review the referenced issue and CI on GitHub before merging.")
+    if getattr(args, "track", False):
+        match = re.fullmatch(r"https://github\.com/Tifore/tifore/pull/([1-9][0-9]*)", url, re.IGNORECASE)
+        if not match:
+            raise ToolError("PR created; unexpected URL. Use track-pr with its number manually.")
+        try:
+            track_pr(argparse.Namespace(number=int(match[1]), issue=number, complete=False, preview=False, yes=True))
+        except (ToolError, ValueError, KeyError) as error:
+            raise ToolError(f"PR created; Project update incomplete: {error}. Retry track-pr after auto-add.") from error
+    return 0
+
+
+PROJECT_OWNER = "Tifore"
+PROJECT_NUMBER = "1"
+PROJECT_TITLE = "Tifore Development"
+EXPECTED_CI = {
+    "Windows x64 (MSVC) / Debug", "Windows x64 (MSVC) / Release",
+    "Linux x64 (GCC) / Debug", "Linux x64 (GCC) / Release",
+    "macOS x64 (Apple Clang) / Debug + Release",
+}
+
+
+def get_pull_request(number):
+    require_auth()
+    fields = ("number,url,state,isDraft,isCrossRepository,baseRefName,headRefName,"
+              "headRefOid,mergeCommit,reviewDecision,body")
+    pr = json.loads(gh("pr", "view", str(number), "--repo", REPOSITORY, "--json", fields))
+    if pr["number"] != number or pr["isCrossRepository"] or pr["url"].lower() != pr_url(number).lower():
+        raise ToolError("Only same-repository pull requests are supported by this command.")
+    return pr
+
+
+def pr_url(number):
+    return f"https://github.com/{REPOSITORY}/pull/{number}"
+
+
+def issue_url(number):
+    return f"https://github.com/{REPOSITORY}/issues/{number}"
+
+
+def pr_topic(pr):
+    branch = pr["headRefName"]
+    topic, separator, name = branch.partition("/")
+    if not separator or not name or topic not in TOPICS:
+        raise ToolError("Only regular development topic PRs are supported.")
+    config = topic_config(topic)
+    if branch != config["prefix"] + name or pr["baseRefName"] != config["parent"]:
+        raise ToolError("PR does not target the configured topic parent.")
+    return topic, name, branch, config["parent"]
+
+
+def require_passing_checks(number):
+    checks = json.loads(gh("pr", "checks", str(number), "--repo", REPOSITORY,
+                           "--json", "name,workflow,bucket"))
+    passed = {c["name"] for c in checks if c["workflow"] == "CI" and c["bucket"] == "pass"}
+    # A missing, skipped, pending, cancelled or failed required CI job never counts as success.
+    if not EXPECTED_CI <= passed or any(c["bucket"] not in ("pass", "skipping") for c in checks):
+        raise ToolError("Expected CI checks have not all succeeded. No completion update.")
+
+
+def project_snapshot():
+    # Match the entire active/archived Project by identity, not a capped list.
+    # This is read-only and uses the user's authenticated gh session.
+    query = """
+    query($endCursor: String) {
+      organization(login: "Tifore") {
+        projectV2(number: 1) {
+          id title number closed
+          items(first: 100, after: $endCursor, archivedStates: [ARCHIVED, NOT_ARCHIVED]) {
+            nodes {
+              id isArchived
+              content { ... on Issue { url } ... on PullRequest { url } }
+              status: fieldValueByName(name: "Status") {
+                ... on ProjectV2ItemFieldSingleSelectValue { name }
+              }
+            }
+            pageInfo { hasNextPage endCursor }
+          }
+        }
+      }
+    }
+    """
+    pages = json.loads(gh("api", "graphql", "--paginate", "--slurp", "-f", "query=" + query))
+    if not pages:
+        raise ToolError("No Project response.")
+    items, project_id = [], None
+    for page in pages:
+        if page.get("errors"):
+            raise ToolError("Project read returned GraphQL errors.")
+        project = page["data"]["organization"]["projectV2"]
+        if not project or project["title"] != PROJECT_TITLE or project["closed"] or str(project["number"]) != PROJECT_NUMBER:
+            raise ToolError("Unexpected or closed Project. No status update.")
+        if project_id is not None and project["id"] != project_id:
+            raise ToolError("Project identity changed during pagination.")
+        project_id = project["id"]
+        items.extend(project["items"]["nodes"])
+    if project["items"]["pageInfo"]["hasNextPage"]:
+        raise ToolError("Project item list is incomplete. No status update.")
+    return items
+
+
+def project_status(items, url):
+    matching = [i for i in items if (i.get("content") or {}).get("url", "").lower() == url.lower()]
+    if len(matching) != 1 or matching[0].get("isArchived") is not False:
+        raise ToolError("Expected exactly one active Project item. Wait for native auto-add or inspect the Project.")
+    status = matching[0].get("status")
+    if isinstance(status, dict):
+        status = status.get("name")
+    if status not in {"Backlog", "Todo", "In Progress", "In Review", "Done"}:
+        raise ToolError("Unexpected Project status; preserve it and inspect manually.")
+    return status
+
+
+def related_issue(pr, number):
+    # This is only a consistency check. The authenticated operator explicitly selects
+    # the issue; body text can never select an issue or authorize completion.
+    _, name, _, _ = pr_topic(pr)
+    selected = pr_issue_number(name, number)
+    if not re.search(rf"(?im)^(?:Refs|Closes) #{selected}[ \t]*$", pr["body"]):
+        raise ToolError("PR has no explicit Refs or Closes line for the selected issue.")
+    return get_issue(selected)
+
+
+def tracking_plan(args):
+    pr = get_pull_request(args.number)
+    pr_topic(pr)
+    state = pr["state"]
+    if state not in ("OPEN", "MERGED"):
+        raise ToolError("Closed without merge: no automatic completion or status change.")
+    if args.complete and (state != "MERGED" or args.issue is None):
+        raise ToolError("Completion requires a merged PR and explicit --issue.")
+    if state == "MERGED":
+        require_passing_checks(args.number)
+        target = "Done"
+    else:
+        target = "In Progress" if pr["isDraft"] or pr["reviewDecision"] == "CHANGES_REQUESTED" else "In Review"
+    items = project_snapshot()
+    changes = []
+    url = pr_url(args.number)
+    old = project_status(items, url)
+    if old == "Done" and target != "Done":
+        # Reopened PRs can return to review, but native reopening must first reset Done.
+        raise ToolError("PR card is Done; review/reopen the card manually before tracking.")
+    if old != target:
+        changes.append((url, old, target))
+    if args.issue is not None:
+        selected = related_issue(pr, args.issue)
+        if selected["number"] != args.issue:
+            raise ToolError("Unexpected issue identity.")
+        # Mere references do not complete issues. For partially merged work leave its
+        # status untouched. Explicit completion is reserved for an authorized human.
+        if state == "OPEN" or args.complete:
+            url = issue_url(args.issue)
+            old = project_status(items, url)
+            if selected["state"] != "OPEN" and target != "Done":
+                raise ToolError("Issue is closed. No status changes.")
+            if old == "Done" and target != "Done":
+                raise ToolError("Issue is already Done. No status changes.")
+            if old != target:
+                changes.append((url, old, target))
+    return changes
+
+
+def track_pr(args):
+    check_repository()
+    plan = tracking_plan(args)
+    for url, old, new in plan:
+        print(f"{url}: {old} -> {new}")
+    if not plan:
+        print("Project status is already correct. No changes.")
+        return 0
+    if args.complete:
+        print("Done may close the selected issue via the native Project workflow.")
+    if args.preview:
+        print("Preview only. No Project changes.")
+        return 0
+    if not args.yes and not confirm("Apply these explicit Project status changes?"):
+        print("Cancelled. No changes.")
+        return 0
+    if tracking_plan(args) != plan:
+        raise ToolError("PR, checks or Project changed. Review the plan again.")
+    # Each edit targets an exact URL in the designated Project. Partial success
+    # is possible; retry recomputes status without duplicating previous changes.
+    for url, old, new in plan:
+        if project_status(project_snapshot(), url) != old:
+            raise ToolError("Project changed during application; inspect the current statuses.")
+        gh("project", "item-edit", PROJECT_NUMBER, "--owner", PROJECT_OWNER,
+           "--url", url, "--field", "Status", "--value", new)
+        print(f"Updated {url}: {new}")
+    return 0
+
+
+def is_ancestor(ancestor, descendant):
+    result = git("merge-base", "--is-ancestor", ancestor, descendant, check=False)
+    if result.returncode not in (0, 1):
+        raise ToolError("Could not verify Git ancestry.")
+    return result.returncode == 0
+
+
+def require_no_other_topic_worktree(branch):
+    data = git("worktree", "list", "--porcelain", "-z").stdout
+    for block in data.split("\0\0"):
+        lines = block.split("\0")
+        if "branch refs/heads/" + branch in lines:
+            paths = [line.removeprefix("worktree ") for line in lines if line.startswith("worktree ")]
+            if len(paths) != 1 or Path(paths[0]).resolve() != ROOT:
+                raise ToolError("Topic is checked out in another worktree. No automatic cleanup.")
+
+
+def cleanup(args):
+    check_repository()
+    check_origin()
+    require_publish_origin()
+    flow_version()
+    require_flow_sync()
+    pr = get_pull_request(args.number)
+    topic, name, branch, base = pr_topic(pr)
+    if pr["state"] != "MERGED" or not pr.get("mergeCommit") or not pr["mergeCommit"].get("oid"):
+        raise ToolError("PR must be merged before cleanup.")
+    require_passing_checks(args.number)
+    require_clean()
+    current = git("branch", "--show-current").stdout.strip()
+    if current not in (branch, base):
+        raise ToolError("Switch to the merged topic or its parent before cleanup.")
+    require_no_other_topic_worktree(branch)
+    published = remote_head(branch)
+    if published is not None:
+        raise ToolError("Remote topic still exists. Delete it on GitHub after merge (or enable auto-delete); retry cleanup.")
+    print(f"Plan: fast-forward {base} and remove merged local topic {branch} if present.")
+    if args.preview:
+        print("Preview only. No fetch, switch or deletion.")
+        return 0
+    if not args.yes and not confirm("Synchronize the base and delete the verified merged local topic?"):
+        print("Cancelled. No changes.")
+        return 0
+    require_clean()
+    if get_pull_request(args.number) != pr or remote_head(branch) is not None:
+        raise ToolError("PR or remote changed since confirmation. Review again.")
+    require_publish_origin()
+    require_no_other_topic_worktree(branch)
+    git("fetch", "--prune", "origin", live=True)
+    remote = "refs/remotes/origin/" + base
+    if not is_ancestor(pr["mergeCommit"]["oid"], remote) or not is_ancestor(pr["headRefOid"], remote):
+        raise ToolError("The PR commits are not ancestors of the fetched base. No deletion.")
+    if branch_exists(base) and not is_ancestor("refs/heads/" + base, remote):
+        raise ToolError("Local base has unmerged commits. No deletion.")
+    if branch_exists(branch) and not is_ancestor("refs/heads/" + branch, remote):
+        raise ToolError("Local topic has unmerged commits. No deletion.")
+    # No worktree deletion or forced branch deletion. Git refuses a branch checked out
+    # in another worktree. Keep any existing worktree explicitly.
+    if git("branch", "--show-current").stdout.strip() not in (branch, base):
+        raise ToolError("Current branch changed. No deletion.")
+    require_clean()
+    if branch_exists(base):
+        git("switch", base, live=True)
+        git("merge", "--ff-only", remote, live=True)
+    else:
+        git("switch", "--create", base, "--track", "origin/" + base, live=True)
+    require_clean()
+    if branch_exists(branch):
+        if not is_ancestor("refs/heads/" + branch, "HEAD"):
+            raise ToolError("Topic is not merged into the local base. No deletion.")
+        require_no_other_topic_worktree(branch)
+        git("flow", topic, "delete", name, "--no-fetch", "--no-remote", "--no-force", "--keep-worktree", live=True)
+    print(f"Ready on {base}. No remote branch or worktree directory removed by this command.")
     return 0
 
 
@@ -471,8 +740,17 @@ def main(argv=None):
     p.add_argument("--summary", action="append", required=True, help="Repeat for each actual change")
     p.add_argument("--test", action="append", default=[], help="Repeat for each actual test; defaults to Not run")
     p.add_argument("--draft", action="store_true")
+    p.add_argument("--track", action="store_true", help="Update the PR and explicitly referenced issue in the Project (requires permission)")
     p.add_argument("--closes", action="store_true", help="Explicitly request issue closure on merge to the default branch")
     actions(p); p.set_defaults(handler=create_pr)
+    p = commands.add_parser("track-pr", help="Review and synchronize explicit Project statuses")
+    p.add_argument("number", type=positive_int, help="Pull request number")
+    p.add_argument("--issue", type=positive_int, help="Explicit related issue number")
+    p.add_argument("--complete", action="store_true", help="Explicitly mark the selected issue Done after checked merge")
+    actions(p); p.set_defaults(handler=track_pr)
+    p = commands.add_parser("cleanup", help="Safely remove a merged local regular topic after remote deletion")
+    p.add_argument("number", type=positive_int, help="Merged pull request number")
+    actions(p); p.set_defaults(handler=cleanup)
     args = parser.parse_args(argv)
     try:
         return args.handler(args)

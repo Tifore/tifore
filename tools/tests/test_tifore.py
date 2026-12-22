@@ -243,5 +243,214 @@ class PublishRemoteTests(unittest.TestCase):
                 tifore.require_publish_origin()
 
 
+def lifecycle_pr(state="OPEN", draft=False, review="REVIEW_REQUIRED", body="Refs #12"):
+    return {"number": 20, "url": tifore.pr_url(20), "isCrossRepository": False,
+            "state": state, "isDraft": draft, "reviewDecision": review, "body": body,
+            "baseRefName": "develop", "headRefName": "chore/developer-workflow",
+            "headRefOid": "a" * 40, "mergeCommit": {"oid": "b" * 40} if state == "MERGED" else None}
+
+
+def project_items(pr_status="Backlog", issue_status="Todo"):
+    return [{"content": {"url": tifore.pr_url(20)}, "status": {"name": pr_status}, "isArchived": False},
+            {"content": {"url": tifore.issue_url(12)}, "status": {"name": issue_status}, "isArchived": False},
+            {"content": {"url": tifore.issue_url(13)}, "status": {"name": "Todo"}, "isArchived": False}]
+
+
+class LifecycleTests(unittest.TestCase):
+    def setUp(self):
+        self.args = argparse.Namespace(number=20, issue=12, complete=False, preview=True, yes=False)
+        self.pr = lifecycle_pr()
+        self.items = project_items()
+        for name, value in (("check_repository", None), ("get_pull_request", self.pr),
+                            ("pr_topic", ("chore", "developer-workflow", "chore/developer-workflow", "develop")),
+                            ("get_issue", example_issue()), ("require_passing_checks", None),
+                            ("project_snapshot", self.items)):
+            mock = patch.object(tifore, name, return_value=value)
+            setattr(self, name, mock.start())
+            self.addCleanup(mock.stop)
+        self.gh = patch.object(tifore, "gh")
+        self.gh_mock = self.gh.start()
+        self.addCleanup(self.gh.stop)
+
+    def test_feature_label_beats_secondary_test_or_docs(self):
+        def config(topic):
+            return {"type":"topic","parent":"develop","startPoint":"develop","prefix":topic+"/"}
+        with patch.object(tifore, "topic_config", side_effect=config):
+            self.assertEqual(tifore.branch_plan(example_issue(labels=("enhancement","testing","documentation")))[0], "feature")
+            self.assertEqual(tifore.branch_plan(example_issue(labels=("testing",)))[0], "test")
+            self.assertEqual(tifore.branch_plan(example_issue(labels=("ci","testing","enhancement")))[0], "ci")
+
+    def test_review_preview_targets_only_selected_items(self):
+        self.assertEqual(tifore.track_pr(self.args), 0)
+        self.gh_mock.assert_not_called()
+        self.assertEqual(tifore.tracking_plan(self.args), [
+            (tifore.pr_url(20),"Backlog","In Review"),
+            (tifore.issue_url(12),"Todo","In Review")])
+
+    def test_draft_and_changes_requested_are_in_progress(self):
+        for draft, review in [(True, ""), (False, "CHANGES_REQUESTED")]:
+            self.get_pull_request.return_value = lifecycle_pr(draft=draft, review=review)
+            self.assertTrue(all(new == "In Progress" for _, _, new in tifore.tracking_plan(self.args)))
+
+    def test_reference_never_selects_issue_by_itself(self):
+        self.args.issue = None
+        self.get_pull_request.return_value = lifecycle_pr(body="Refs #999\nCloses #13")
+        self.assertEqual(tifore.tracking_plan(self.args), [(tifore.pr_url(20),"Backlog","In Review")])
+        self.get_issue.assert_not_called()
+
+    def test_unrelated_explicit_issue_refused(self):
+        self.args.issue = 13
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.gh_mock.assert_not_called()
+
+    def test_merged_reference_does_not_close_issue(self):
+        self.get_pull_request.return_value = lifecycle_pr(state="MERGED")
+        self.assertEqual(tifore.tracking_plan(self.args), [(tifore.pr_url(20),"Backlog","Done")])
+        self.require_passing_checks.assert_called_once_with(20)
+
+    def test_completion_requires_merged_checked_and_explicit_issue(self):
+        self.args.complete = True
+        with self.assertRaises(tifore.ToolError):
+            tifore.tracking_plan(self.args)
+        self.get_pull_request.return_value = lifecycle_pr(state="MERGED")
+        self.args.issue = None
+        with self.assertRaises(tifore.ToolError):
+            tifore.tracking_plan(self.args)
+        self.args.issue = 12
+        self.assertEqual(tifore.tracking_plan(self.args)[1], (tifore.issue_url(12),"Todo","Done"))
+        self.require_passing_checks.side_effect = tifore.ToolError("CI failed")
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.gh_mock.assert_not_called()
+
+    def test_completed_and_missing_cards_preserved(self):
+        self.project_snapshot.return_value = project_items(issue_status="Done")
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.project_snapshot.return_value = []
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.gh_mock.assert_not_called()
+
+    def test_closed_unmerged_never_updates(self):
+        self.get_pull_request.return_value = lifecycle_pr(state="CLOSED")
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.gh_mock.assert_not_called()
+
+    def test_real_plan_targets_exact_urls_and_preserves_others(self):
+        self.args.preview = False
+        self.args.yes = True
+        self.assertEqual(tifore.track_pr(self.args), 0)
+        self.assertEqual(self.gh_mock.call_count, 2)
+        for url in (tifore.pr_url(20), tifore.issue_url(12)):
+            self.gh_mock.assert_any_call("project","item-edit","1","--owner","Tifore",
+                                         "--url",url,"--field","Status","--value","In Review")
+
+    def test_failing_or_missing_ci_blocks_done(self):
+        checks = [{"name":name,"workflow":"CI","bucket":"pass"} for name in tifore.EXPECTED_CI]
+        self.gh_mock.return_value = tifore.json.dumps(checks)
+        with patch.object(tifore,"require_passing_checks",wraps=ORIGINAL_CHECKS):
+            tifore.require_passing_checks(20)
+            self.gh_mock.return_value = tifore.json.dumps(checks[:-1])
+            with self.assertRaises(tifore.ToolError):
+                tifore.require_passing_checks(20)
+            checks[0]["bucket"] = "skipping"
+            self.gh_mock.return_value = tifore.json.dumps(checks)
+            with self.assertRaises(tifore.ToolError):
+                tifore.require_passing_checks(20)
+
+
+    def test_archived_card_is_preserved(self):
+        self.items[1]["isArchived"] = True
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.gh_mock.assert_not_called()
+
+
+class ProjectReadTests(unittest.TestCase):
+    def test_pagination_requires_complete_consistent_project(self):
+        def page(items, next_page):
+            return {"data":{"organization":{"projectV2":{"id":"PVT_example","title":"Tifore Development",
+                     "number":1,"closed":False,"items":{"nodes":items,"pageInfo":{"hasNextPage":next_page}}}}}}
+        items = project_items()
+        pages = [page(items[:1],True),page(items[1:],False)]
+        with patch.object(tifore,"gh",return_value=tifore.json.dumps(pages)) as gh:
+            self.assertEqual(tifore.project_snapshot(),items)
+            self.assertEqual(gh.call_args.args[:5],("api","graphql","--paginate","--slurp","-f"))
+            gh.return_value = tifore.json.dumps(pages[:1])
+            with self.assertRaises(tifore.ToolError):
+                tifore.project_snapshot()
+
+    def test_worktree_in_another_directory_rejected(self):
+        sample = "worktree C:/other\0HEAD abc\0branch refs/heads/chore/example\0\0"
+        with patch.object(tifore,"git",return_value=result(sample)):
+            with self.assertRaises(tifore.ToolError):
+                tifore.require_no_other_topic_worktree("chore/example")
+
+
+ORIGINAL_CHECKS = tifore.require_passing_checks
+
+
+class CleanupTests(unittest.TestCase):
+    def setUp(self):
+        self.args = argparse.Namespace(number=20, preview=False, yes=True)
+        for name, value in (("check_repository",None), ("check_origin",None),
+                            ("require_publish_origin",None), ("flow_version",None),
+                            ("require_flow_sync",None), ("get_pull_request",lifecycle_pr(state="MERGED")),
+                            ("pr_topic",("chore","developer-workflow","chore/developer-workflow","develop")),
+                            ("require_passing_checks",None), ("require_clean",None),
+                            ("require_no_other_topic_worktree",None), ("remote_head",None),
+                            ("is_ancestor",True), ("branch_exists",True)):
+            mock = patch.object(tifore,name,return_value=value)
+            setattr(self,name,mock.start())
+            self.addCleanup(mock.stop)
+        mock = patch.object(tifore,"git",side_effect=self.git_call)
+        self.git = mock.start()
+        self.addCleanup(mock.stop)
+
+    def git_call(self,*args,**kwargs):
+        if args == ("branch","--show-current"):
+            return result("chore/developer-workflow")
+        return result()
+
+    def test_open_pr_refused(self):
+        self.get_pull_request.return_value = lifecycle_pr()
+        with self.assertRaises(tifore.ToolError):
+            tifore.cleanup(self.args)
+        self.git.assert_not_called()
+
+    def test_preview_no_fetch_switch_or_delete(self):
+        self.args.preview = True
+        self.assertEqual(tifore.cleanup(self.args),0)
+        self.git.assert_called_once_with("branch","--show-current")
+
+    def test_remote_branch_preserved(self):
+        self.remote_head.return_value = "a"*40
+        with self.assertRaises(tifore.ToolError):
+            tifore.cleanup(self.args)
+        self.assertFalse(any(c.args[0]=="fetch" for c in self.git.call_args_list))
+
+    def test_unmerged_local_commits_preserved(self):
+        self.is_ancestor.side_effect = [True,True,True,False]
+        with self.assertRaises(tifore.ToolError):
+            tifore.cleanup(self.args)
+        self.assertFalse(any(c.args[0] in ("switch","flow") for c in self.git.call_args_list))
+
+    def test_merged_topic_deleted_locally_without_force(self):
+        self.assertEqual(tifore.cleanup(self.args),0)
+        self.git.assert_any_call("switch","develop",live=True)
+        self.git.assert_any_call("merge","--ff-only","refs/remotes/origin/develop",live=True)
+        self.git.assert_any_call("flow","chore","delete","developer-workflow","--no-fetch",
+                                 "--no-remote","--no-force","--keep-worktree",live=True)
+
+    def test_other_worktree_blocks_cleanup(self):
+        self.require_no_other_topic_worktree.side_effect = tifore.ToolError("other worktree")
+        with self.assertRaises(tifore.ToolError):
+            tifore.cleanup(self.args)
+        self.assertFalse(any(c.args[0]=="fetch" for c in self.git.call_args_list))
+
+
 if __name__ == "__main__":
     unittest.main()

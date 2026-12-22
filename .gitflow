@@ -1,0 +1,148 @@
+[gitflow]
+	version = 1.0
+	initialized = true
+[gitflow "branch.develop"]
+	type = base
+	parent = main
+	upstreamStrategy = merge
+	downstreamStrategy = merge
+	autoUpdate = true
+	tag = false
+[gitflow "branch.feature"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = feature/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.bugfix"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = bugfix/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.release"]
+	type = topic
+	parent = main
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = merge
+	prefix = release/
+	autoUpdate = false
+	tag = true
+	worktree = false
+	tagprefix = v
+[gitflow "branch.hotfix"]
+	type = topic
+	parent = main
+	startPoint = main
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = hotfix/
+	autoUpdate = false
+	tag = true
+	worktree = false
+	tagprefix = v
+[gitflow "branch.support"]
+	type = topic
+	parent = main
+	startPoint = main
+	upstreamStrategy = none
+	downstreamStrategy = none
+	prefix = support/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.main"]
+	type = base
+	upstreamStrategy = none
+	downstreamStrategy = none
+	autoUpdate = false
+	tag = false
+[gitflow "branch.refactor"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = refactor/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.docs"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = docs/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.test"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = test/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.perf"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = perf/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.ci"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = ci/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.chore"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = chore/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.experiment"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = experiment/
+	autoUpdate = false
+	tag = false
+	worktree = false
+[gitflow "branch.build"]
+	type = topic
+	parent = develop
+	startPoint = develop
+	upstreamStrategy = merge
+	downstreamStrategy = rebase
+	prefix = build/
+	autoUpdate = false
+	tag = false
+	worktree = false

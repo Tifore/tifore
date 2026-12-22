@@ -1,0 +1,15 @@
+# Build directories
+/build/
+/out/
+/cmake-build-*/
+
+# JetBrains IDEs
+/.idea/
+
+# Local CMake configuration
+/CMakeUserPresets.json
+/compile_commands.json
+
+# Operating system files
+.DS_Store
+Thumbs.db

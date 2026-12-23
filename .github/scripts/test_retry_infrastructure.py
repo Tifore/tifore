@@ -153,6 +153,29 @@ class RetryTests(unittest.TestCase):
         api.branch_sha = "b" * 40
         self.assertEqual(api.inspect(), 0)
 
+    def test_retry_rejects_identity_change_on_refresh(self):
+        for changed in (dict(head_sha="b" * 40), dict(head_branch="other"), dict(id=19), dict(event="push")):
+            api = FakeApi()
+            api.refreshed = dict(api.run, **changed)
+            self.assertEqual(retry.inspect(api, api.workflow, NOW, False), 0)
+            self.assertFalse(api.writes)
+
+    def test_no_retry_after_head_moves_during_refresh(self):
+        api = FakeApi(event="push", branch="develop")
+
+        def mutate(path, **kwargs):
+            if path == "actions/runs/71":
+                api.branch_sha = "c" * 40
+            return api(path, **kwargs)
+
+        self.assertEqual(retry.inspect(mutate, api.workflow, NOW, False), 0)
+        self.assertFalse(api.writes)
+
+    def test_non_base_schedule_never_retries(self):
+        api = FakeApi(workflow="nightly-arm64.yml", event="schedule", branch="ci/untrusted")
+        self.assertEqual(retry.inspect(api, api.workflow, NOW, False), 0)
+        self.assertFalse(api.writes)
+
     def test_scheduled_main_still_uses_pinned_develop(self):
         api = FakeApi(workflow="nightly-arm64.yml", event="schedule", branch="main")
         api.run["head_sha"] = "b" * 40

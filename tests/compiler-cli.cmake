@@ -1,4 +1,8 @@
-execute_process(COMMAND "${TIFOREC}" "${ARG}"
+set(extra)
+if(CASE STREQUAL "multiple")
+    set(extra --version)
+endif()
+execute_process(COMMAND "${TIFOREC}" "${ARG}" ${extra}
     TIMEOUT 10 RESULT_VARIABLE code OUTPUT_VARIABLE out ERROR_VARIABLE err)
 if(CASE STREQUAL "version")
     set(expected "Tifore Compiler v${EXPECTED_VERSION}\n")

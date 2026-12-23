@@ -95,6 +95,7 @@ if __name__ == "__main__":
     if args.format:
         run("clang-format", "--dry-run", "--Werror", *sorted(ROOT.glob("compiler/**/*.cpp")))
     if args.full:
+        run(*PYTHON, "tools/tests/check_onboarding.py")
         from versions import parse_version, source_version
         for suffix in ("alpha.1", "beta.1", "rc.1", "nightly.20261223.1"):
             parse_version(source_version(ROOT) + "-" + suffix)

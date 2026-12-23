@@ -7,8 +7,15 @@ on:
         description: Version without v (empty uses the base version)
         type: string
         default: ''
+      quality:
+        description: Run independent Linux checks with clang-tidy and sanitizers
+        type: boolean
+        default: true
   workflow_call:
     inputs:
+      quality:
+        type: boolean
+        default: false
       version:
         required: true
         type: string
@@ -68,9 +75,56 @@ jobs:
         run: |
           $python = if ($IsWindows) { 'python' } else { 'python3' }
           & $python -B tools/package.py --target $env:TARGET
+          if ($LASTEXITCODE -ne 0) { throw 'Package validation failed' }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.target }}
           path: build/packages/*
           if-no-files-found: error
           retention-days: 7
+
+  inventory:
+    name: Verify four native packages
+    needs: package
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: package-*
+          path: assets
+          merge-multiple: true
+      - name: Validate names, architectures, versions, licenses and SHA-256
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: python3 -B .github/scripts/release.py --check-packages
+
+  quality:
+    if: inputs.quality
+    name: Linux quality / ${{ matrix.check }}
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [tidy, sanitize]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Install checked CMake
+        shell: pwsh
+        env:
+          CMAKE_ARCHIVE: cmake-4.5.2-linux-x86_64.tar.gz
+        run: ./.github/scripts/install-cmake.ps1
+      - name: Compile and run tests
+        env:
+          CHECK: ${{ matrix.check }}
+          REQUESTED: ${{ inputs.version }}
+        run: python3 -B tools/quality.py "$CHECK"

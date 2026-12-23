@@ -63,6 +63,12 @@ jobs:
         if: matrix.platform.runner == 'windows-2025' && matrix.build_type == 'Debug'
         run: ./tools/tests/test_setup.ps1
 
+      - name: Test contributor setup in a clean repository
+        if: matrix.build_type != 'Release'
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          & $python -B tools/tests/check_onboarding.py
+
       - name: Install CMake 4.5.2
         env:
           CMAKE_ARCHIVE: ${{ matrix.platform.cmake_archive }}

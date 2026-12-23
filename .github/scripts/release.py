@@ -13,7 +13,7 @@ from retry_infrastructure import GitHub, REPOSITORY, valid_sha
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 from package import TARGETS, package_name, verify_archive
-from versions import verify_version
+from versions import source_version, verify_version
 
 
 def validate_candidate(tag, sha, api, root=ROOT):
@@ -74,7 +74,16 @@ def finish(tag, sha, folder, draft, api, env):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--draft", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--draft", action="store_true")
+    mode.add_argument("--check-packages", action="store_true",
+                      help="Inspect four packages without a GitHub token, tag or release")
     args = parser.parse_args()
+    if args.check_packages:
+        version = os.environ.get("REQUESTED") or source_version(ROOT)
+        verify_version(version, ROOT)
+        checked = check_assets(Path("assets"), version)
+        print(f"Checked {len(checked)} files for {version}. No tag or release requested.")
+        sys.exit(0)
     finish(os.environ["RELEASE_TAG"], os.environ["GITHUB_SHA"], Path("assets"),
            args.draft, GitHub(os.environ["GH_TOKEN"]), os.environ)

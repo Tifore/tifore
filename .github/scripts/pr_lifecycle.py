@@ -167,6 +167,8 @@ def plan(snapshot, number, api, issue=None, complete=False, inherit=False):
             raise ValueError("Missing or stale issue card")
         if obj["state"] == "OPEN" and (not merged or complete):
             move(link)
+        elif merged and not complete:
+            print(f"Issue #{issue}: reference verified, no issue change requested (complete=false)")
         if inherit and not pr["milestone"] and obj["milestone"] and obj["milestone"]["state"] == "OPEN":
             changes.append(("milestone", number, obj["milestone"]["number"], pr["headRefOid"]))
     move(url)
@@ -232,10 +234,21 @@ def main():
         reconcile(number, snapshot, api, apply, issue=positive(env.get("ISSUE_NUMBER", "")),
                   complete=env.get("COMPLETE") == "true", inherit=env.get("INHERIT") == "true")
     else:
+        examined = 0
         # Never infer issue authorization from pull request text or a branch name.
+        preserved = 0
         for url, (_, status, state) in snapshot[1].items():
-            if url.startswith(REPO_URL + "/pull/") and (state == "OPEN" or (state == "MERGED" and status != "Done")):
-                reconcile(positive(url.rsplit("/", 1)[1]), snapshot, api, apply)
+            if not url.startswith(REPO_URL + "/pull/") or state not in ("OPEN", "MERGED"):
+                continue
+            if status not in (None, "Backlog", "Todo", "In Progress", "In Review", "Done"):
+                # A manual hold on one PR must not stop scheduled processing of the others.
+                preserved += 1
+                continue
+            if state == "MERGED" and status == "Done":
+                continue
+            reconcile(positive(url.rsplit("/", 1)[1]), snapshot, api, apply)
+            examined += 1
+        print(f"Schedule: {examined} eligible PR(s) inspected, {preserved} manual status(es) preserved, mode={env['PROJECT_MODE']}")
 
 
 if __name__ == "__main__":

@@ -66,3 +66,17 @@ Compare the attempted job, source revision and runner acquisition annotation.
 A manually dispatched run does not establish that the schedule fired. Queue
 delays do not prove a compiler failure. Retain the five-retry ceiling and leave
 download, compilation and test failures for manual diagnosis.
+
+## Validation on a new checkout
+
+Debug jobs on Windows and Linux and the combined macOS Intel job run
+`python -B tools/tests/check_onboarding.py`. It creates a disposable repository
+whose path contains a space, checks preview, repeats local setup and runs
+`git tifore doctor`. It does not install system packages or contact GitHub.
+Use `python3` on POSIX. This is separate from testing a new machine without
+the prerequisites installed.
+
+A retry now rechecks the run identity and the source revision immediately
+before requesting a new attempt. A compilation, download or test failure
+continues to require investigation. Manual Project statuses such as Blocked
+are preserved during scheduled scans without stopping other eligible PRs.

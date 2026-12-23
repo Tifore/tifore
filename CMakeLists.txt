@@ -10,13 +10,8 @@ include(CTest)
 include(cmake/CompilerWarnings.cmake)
 
 set(TIFORE_PRERELEASE "" CACHE STRING "Optional alpha.N, beta.N, rc.N or nightly.YYYYMMDD.N")
-set(TIFORE_VERSION "${PROJECT_VERSION}")
-if(NOT TIFORE_PRERELEASE STREQUAL "")
-    if(NOT TIFORE_PRERELEASE MATCHES "^((alpha|beta|rc)[.][1-9][0-9]*|nightly[.][1-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][.][1-9][0-9]*)$")
-        message(FATAL_ERROR "Invalid TIFORE_PRERELEASE")
-    endif()
-    string(APPEND TIFORE_VERSION "-${TIFORE_PRERELEASE}")
-endif()
+include(cmake/TiforeVersion.cmake)
+tifore_version("${PROJECT_VERSION}" "${TIFORE_PRERELEASE}" TIFORE_VERSION)
 file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/version.txt" "${TIFORE_VERSION}\n")
 install(FILES LICENSE "${CMAKE_CURRENT_BINARY_DIR}/version.txt" DESTINATION .)
 
@@ -29,6 +24,8 @@ if(BUILD_TESTING)
             "-DEXPECTED_VERSION=${TIFORE_VERSION}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/compiler-smoke.cmake"
     )
+    add_test(NAME tiforec.versions COMMAND "${CMAKE_COMMAND}" -P
+        "${CMAKE_CURRENT_SOURCE_DIR}/tests/version-policy.cmake")
     function(tifore_cli_test case_name argument)
         add_test(NAME tiforec.${case_name}
             COMMAND "${CMAKE_COMMAND}"
@@ -41,6 +38,8 @@ if(BUILD_TESTING)
     tifore_cli_test(version --version)
     tifore_cli_test(help --help)
     tifore_cli_test(unknown --unknown)
+    tifore_cli_test(multiple --help)
+    tifore_cli_test(empty "")
 
     option(TIFORE_TEST_WARNINGS "Enable the isolated negative warning probe" OFF)
     if(TIFORE_TEST_WARNINGS)

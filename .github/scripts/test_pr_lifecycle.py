@@ -187,6 +187,44 @@ class Lifecycle(unittest.TestCase):
             life.main()
             self.assertFalse(run.call_args.args[3])
 
+    def test_scheduled_main_honors_manual_holds_and_ignores_issues(self):
+        self.cards[life.REPO_URL + "/pull/31"] = ("c", "Blocked", "OPEN")
+        self.cards[life.REPO_URL + "/pull/32"] = ("d", "Done", "MERGED")
+        self.cards[life.REPO_URL + "/pull/33"] = ("e", "Backlog", "CLOSED")
+        env = dict(GITHUB_REPOSITORY=life.REPOSITORY, GITHUB_EVENT_NAME="schedule",
+                   GITHUB_REF="refs/heads/main", GITHUB_REF_PROTECTED="true",
+                   DEFAULT_BRANCH="main", PROJECT_MODE="preview", CI_TOKEN="fixture")
+        with patch.dict(os.environ, env), patch.object(life, "board", return_value=self.snapshot), \
+                patch.object(life, "reconcile") as run:
+            life.main()
+            run.assert_called_once()
+            self.assertEqual(run.call_args.args[0], 20)
+            self.assertFalse(run.call_args.args[3])
+            self.assertEqual(run.call_args.kwargs, {})
+
+    def test_merged_reference_in_preview_does_not_close_issue(self):
+        self.merge()
+        self.cards[PR] = ("a", "Done", "MERGED")
+        with patch.object(life, "execute") as write, patch("builtins.print") as report:
+            life.reconcile(20, self.snapshot, self.api, issue=12)
+            write.assert_not_called()
+            report.assert_any_call("Issue #12: reference verified, no issue change requested (complete=false)")
+            report.assert_any_call("PR #20: no updates")
+
+    def test_closed_unmerged_never_completes_an_issue(self):
+        self.pr["state"] = "CLOSED"
+        self.cards[PR] = ("a", "In Review", "CLOSED")
+        with self.assertRaisesRegex(ValueError, "Completion"):
+            self.plan(issue=12, complete=True)
+
+    def test_manual_protected_main_rejects_old_default_branch(self):
+        env = dict(GITHUB_REPOSITORY=life.REPOSITORY, GITHUB_EVENT_NAME="workflow_dispatch",
+                   GITHUB_REF="refs/heads/develop", GITHUB_REF_PROTECTED="true",
+                   DEFAULT_BRANCH="main", PROJECT_MODE="preview", CI_TOKEN="fixture")
+        with patch.dict(os.environ, env), self.assertRaisesRegex(ValueError, "protected default"):
+            life.main()
+        self.graph.assert_not_called()
+
     def test_pagination_archive_and_duplicate(self):
         def page(more, archived):
             items = {"pageInfo": {"hasNextPage": more, "endCursor": "next"},

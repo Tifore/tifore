@@ -138,7 +138,7 @@ def source_is_current(api, run, workflow, jobs):
         return len(pulls) == 1 and len(matches) == 1
     if workflow == "ci.yml" and event in {"push", "workflow_dispatch"}:
         return current_branch_sha(api, branch) == sha
-    if workflow == "nightly-arm64.yml" and event in {"schedule", "workflow_dispatch"}:
+    if workflow == "nightly-arm64.yml" and event in {"schedule", "workflow_dispatch"} and branch in BASE_BRANCHES:
         source_branch = "develop" if event == "schedule" else branch
         if event == "workflow_dispatch" or branch == "develop":
             return current_branch_sha(api, source_branch) == sha
@@ -164,7 +164,10 @@ def inspect(api, workflow, now, dry_run):
             continue
         # Refresh immediately before requesting a retry; avoid overlapping attempts.
         current = api(f"actions/runs/{run['id']}")
-        if current["run_attempt"] != run["run_attempt"] or not eligible_run(current, workflow, now):
+        identity = ("id", "event", "head_sha", "head_branch", "run_attempt")
+        if any(current.get(key) != run[key] for key in identity) or not eligible_run(current, workflow, now):
+            continue
+        if not source_is_current(api, current, workflow, jobs):
             continue
         print(f"{'Would retry' if dry_run else 'Requesting retry for'} run {run['id']}, "
               f"job {target['id']}, next attempt {run['run_attempt'] + 1}/{MAX_ATTEMPTS}")

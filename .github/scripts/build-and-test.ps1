@@ -36,7 +36,8 @@ foreach ($buildType in $buildTypes) {
     try {
         $build = "build/$buildType"
         $configuration = @('-S', '.', '-B', $build, '-G', 'Ninja',
-            "-DCMAKE_BUILD_TYPE=$buildType", "-DCMAKE_TRY_COMPILE_CONFIGURATION=$buildType", '-DBUILD_TESTING=ON')
+            "-DCMAKE_BUILD_TYPE=$buildType", "-DCMAKE_TRY_COMPILE_CONFIGURATION=$buildType", '-DBUILD_TESTING=ON',
+            '-DTIFORE_WARNINGS_AS_ERRORS=ON', '-DTIFORE_TEST_WARNINGS=ON', "-DTIFORE_PRERELEASE=$env:TIFORE_PRERELEASE")
         if ($IsWindows) {
             # Keep debug information in object files during CI compilation.
             # This avoids dependency on the shared MSVC PDB manager.
@@ -45,6 +46,11 @@ foreach ($buildType in $buildTypes) {
         Invoke-Checked $cmake $configuration
         Invoke-Checked $cmake @('--build', $build, '--parallel')
         Invoke-Checked $ctest @('--test-dir', $build, '--output-on-failure', '--no-tests=error')
+        if ($buildType -eq 'Release') {
+            $python = if ($IsWindows) { 'python' } else { 'python3' }
+            $probe = 'import sys, pathlib; sys.path.insert(0,"tools"); import verify; verify.check_rejections(sys.argv[1], pathlib.Path(sys.argv[2]))'
+            Invoke-Checked $python @('-B', '-c', $probe, $cmake, $build)
+        }
     } catch {
         Write-Warning "$buildType failed: $_"
         $failedConfigurations += $buildType

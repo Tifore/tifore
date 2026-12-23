@@ -1,0 +1,72 @@
+name: Verify release or prepare draft
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without v matching an existing tag on main
+        type: string
+        required: true
+      draft:
+        description: Create an unpublished draft if enabled
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tifore-release
+  cancel-in-progress: false
+
+jobs:
+  packages:
+    if: github.repository == 'Tifore/tifore' && github.ref == 'refs/heads/main' && github.ref_protected
+    uses: ./.github/workflows/package.yml
+    with:
+      version: ${{ inputs.version }}
+  verify:
+    needs: packages
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: package-*
+          path: assets
+          merge-multiple: true
+      - name: Check existing tag, push CI and packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ inputs.version }}
+        run: python3 -B .github/scripts/release.py
+  draft:
+    needs: verify
+    if: inputs.draft && vars.TIFORE_ALLOW_RELEASE_DRAFTS == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          pattern: package-*
+          path: assets
+          merge-multiple: true
+      - name: Recheck and create an unpublished draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ inputs.version }}
+          ALLOW_DRAFTS: ${{ vars.TIFORE_ALLOW_RELEASE_DRAFTS }}
+        run: python3 -B .github/scripts/release.py --draft

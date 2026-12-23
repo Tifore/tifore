@@ -35,7 +35,7 @@ find_python() { return 1; }
 command() { return 1; }
 install_package() { printf 'Unexpected package installation\n' >&2; exit 99; }
 install_flow() { printf 'Unexpected download\n' >&2; exit 99; }
-if main --check; then
+if main --check >/dev/null; then
     printf 'Expected nonzero when tools are missing.\n' >&2
     exit 1
 else

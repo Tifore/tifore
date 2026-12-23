@@ -5,11 +5,17 @@ and the planned organization of Tifore.
 
 ## Current structure
 
+- `.github/workflows/` and `.github/scripts/` — CI, Project automation and release controls.
+- `cmake/` — Target-scoped C++ quality settings.
+- `compiler/include/` — Header templates. Generated headers belong in the build tree.
+- `docs/architecture/` — Project structure and [diagnostics](diagnostics.md).
+- `docs/development/` — Contribution, release and administration guides.
+- `tools/` and `tools/tests/` — Developer commands, local verification and offline tests.
+- `setup.ps1` and `setup.sh` — Optional developer environment setup.
 - `compiler/` — Native compiler implementation.
 - `compiler/src/` — Compiler source files.
 - `compiler/CMakeLists.txt` — Compiler build configuration.
 - `docs/` — Project documentation.
-- `examples/` — Example Tifore programs.
 - `tests/` — Automated tests.
 - `CMakeLists.txt` — Root build configuration.
 - `.gitflow` — Shared Git workflow configuration.
@@ -20,11 +26,8 @@ and the planned organization of Tifore.
 
 ## Planned structure
 
-- `compiler/include/` — Compiler headers.
-- `docs/architecture/` — Compiler and repository architecture.
+- `examples/` — Example Tifore programs.
 - `docs/language/` — Language specification and documentation.
-- `docs/development/` — Development and contribution guides.
-- `.github/workflows/` — Continuous integration workflows.
 - `stdlib/` — Tifore standard library.
 - `runtime/` — Runtime components, if required.
 

@@ -26,5 +26,7 @@ function Get-CoreTools { return @{ Python = $null; Git = $null; GitHub = $null }
 function Install-Package { throw 'Unexpected installation during --check' }
 function Install-Flow { throw 'Unexpected download during --check' }
 $Check = $true
-Assert-True ((Invoke-Bootstrap) -eq 1) 'Missing tools should return 1'
+# The expected failure is simulated. Suppress only the mocked host output.
+$probeResult = Invoke-Bootstrap 6>$null
+Assert-True ($probeResult -eq 1) 'Missing tools should return 1'
 Write-Host '[OK] PowerShell bootstrap tests passed.'

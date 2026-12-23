@@ -264,7 +264,7 @@ class LifecycleTests(unittest.TestCase):
         for name, value in (("check_repository", None), ("get_pull_request", self.pr),
                             ("pr_topic", ("chore", "developer-workflow", "chore/developer-workflow", "develop")),
                             ("get_issue", example_issue()), ("require_passing_checks", None),
-                            ("project_snapshot", self.items)):
+                            ("project_snapshot", self.items), ("require_merged_push", None)):
             mock = patch.object(tifore, name, return_value=value)
             setattr(self, name, mock.start())
             self.addCleanup(mock.stop)
@@ -320,6 +320,14 @@ class LifecycleTests(unittest.TestCase):
         self.args.issue = 12
         self.assertEqual(tifore.tracking_plan(self.args)[1], (tifore.issue_url(12),"Todo","Done"))
         self.require_passing_checks.side_effect = tifore.ToolError("CI failed")
+        with self.assertRaises(tifore.ToolError):
+            tifore.track_pr(self.args)
+        self.gh_mock.assert_not_called()
+
+    def test_completion_requires_merged_commit_ci(self):
+        self.args.complete = True
+        self.get_pull_request.return_value = lifecycle_pr(state="MERGED")
+        self.require_merged_push.side_effect = tifore.ToolError("CI on merge still pending")
         with self.assertRaises(tifore.ToolError):
             tifore.track_pr(self.args)
         self.gh_mock.assert_not_called()

@@ -1,0 +1,76 @@
+name: Build packages
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version without v (empty uses the base version)
+        type: string
+        default: ''
+  workflow_call:
+    inputs:
+      version:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    name: Package / ${{ matrix.target }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: windows-x64
+            runner: windows-2025
+            archive: cmake-4.5.2-windows-x86_64.zip
+          - target: linux-x64
+            runner: ubuntu-26.04
+            archive: cmake-4.5.2-linux-x86_64.tar.gz
+          - target: macos-x64
+            runner: macos-26-intel
+            archive: cmake-4.5.2-macos-universal.tar.gz
+          - target: macos-arm64
+            runner: macos-26
+            archive: cmake-4.5.2-macos-universal.tar.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Validate the requested version against CMake
+        shell: pwsh
+        env:
+          REQUESTED: ${{ inputs.version }}
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          $suffix = & $python -B -c "import os,sys; sys.path.insert(0,'tools'); import versions as v; print(v.verify_version(os.getenv('REQUESTED') or v.source_version('.'), '.'))"
+          if ($LASTEXITCODE -ne 0) { throw 'Version validation failed' }
+          "TIFORE_PRERELEASE=$suffix" >> $env:GITHUB_ENV
+      - name: Install CMake
+        shell: pwsh
+        env:
+          CMAKE_ARCHIVE: ${{ matrix.archive }}
+        run: ./.github/scripts/install-cmake.ps1
+      - name: Build and test Release
+        shell: pwsh
+        env:
+          BUILD_TYPE: Release
+        run: ./.github/scripts/build-and-test.ps1
+      - name: Smoke-test installed compiler and verify SHA-256
+        shell: pwsh
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          & $python -B tools/package.py --target $env:TARGET
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-${{ matrix.target }}
+          path: build/packages/*
+          if-no-files-found: error
+          retention-days: 7

@@ -57,8 +57,10 @@ Windows x64, Linux x64 and macOS Intel x64, in Debug and Release.
 A separate [nightly workflow](continuous-integration.md) validates macOS ARM64.
 Resolve any issues before merging.
 
-Merge using a merge commit on GitHub rather than running
-`git flow finish` locally for a regular pull request.
+After review, use `git tifore finish` on the current ready topic to check CI,
+request a GitHub merge commit and verify the resulting push before cleanup.
+For a manual GitHub merge, choose a merge commit. Avoid local `git flow finish`
+for PRs against protected branches.
 
 After the merge, delete the topic branch on GitHub and synchronize
 the local repository. For the example branch above:
@@ -84,10 +86,12 @@ In Progress, In Review and Done. Pull requests and issues are separate
 items, and their statuses may currently require manual updates.
 
 The optional helper creates PR descriptions and inherits milestones. Authorized
-maintainers can opt in to Project tracking with `git tifore pr --track` or
-`git tifore track-pr <pr-number> --issue <issue-number>`. The issue number
-is explicit and a mere reference does not authorize completion. A checked merge
+maintainers can use `git tifore pr` for publication with Project tracking,
+`git tifore sync` for a retry, or `git tifore track-pr <pr-number> --issue <issue-number>`
+for explicit selection. A reference never authorizes completion by itself. A checked merge
 and explicit `--complete` are required for an issue Done update. Review the
 [developer helper guide](developer-tools.md) for all safeguards. The labeler
-and native Project auto-add remain separate; server-side lifecycle automation
-independent of the helper is not yet implemented.
+and native Project auto-add remain separate. The optional
+[Project lifecycle workflow](project-automation.md) must be enabled by an
+administrator. Review [branch rules](branch-protection.md) and
+[version branch procedures](releases.md) before changing permanent branches.

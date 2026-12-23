@@ -44,13 +44,13 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test infrastructure retry policy
+      - name: Test workflow policies offline
         if: matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug'
-        run: python3 -B .github/scripts/test_retry_infrastructure.py
+        run: python3 -B -m unittest discover -b -s .github/scripts -p 'test_*.py'
 
       - name: Test developer helper
         if: matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug'
-        run: python3 -B tools/tests/test_tifore.py
+        run: python3 -B -m unittest discover -b -s tools/tests -p 'test_*.py'
 
       - name: Test POSIX bootstrap
         if: (matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug') || matrix.platform.runner == 'macos-26-intel'
@@ -72,3 +72,9 @@ jobs:
         env:
           BUILD_TYPE: ${{ matrix.build_type }}
         run: ./.github/scripts/build-and-test.ps1
+
+      - name: Smoke-test native Release package
+        if: matrix.build_type != 'Debug'
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          & $python -B tools/package.py

@@ -147,25 +147,29 @@ install_flow() (
 )
 
 main() {
-    local check=0 os python flow='' flow_ok=0 item
+    local check=0 full=0 os python flow='' flow_ok=0 item
     local -a missing=()
-    case "${1:-}" in
-        --check) check=1 ;;
-        '') ;;
-        --help|-h) printf 'Usage: bash setup.sh [--check]\n--check: report only, no installation or alias changes.\n'; return 0 ;;
-        *) printf 'Unknown option: %s\n' "$1" >&2; return 2 ;;
-    esac
-    [[ $# -le 1 ]] || return 2
+    for item in "$@"; do
+        case "$item" in
+            --check) check=1 ;;
+            --full) full=1 ;;
+            --help|-h) printf 'Usage: bash setup.sh [--check] [--full]\n--check: report only. --full: include GitHub CLI and Git Flow Next.\n'; return 0 ;;
+            *) printf 'Unknown option: %s\n' "$item" >&2; return 2 ;;
+        esac
+    done
     os=$(uname -s) || return 1
     case "$os" in Linux|Darwin) ;; *) printf 'Use setup.ps1 on Windows.\n'; return 1 ;; esac
     [[ -f "$ROOT/tools/tifore.py" ]] || { printf 'Run this script from a trusted Tifore checkout.\n'; return 1; }
     if python=$(find_python); then printf '[OK] %s\n' "$("$python" --version)"; else printf '[MISSING] Python 3.11+\n'; missing+=(Python); fi
     if usable_command git >/dev/null; then
         printf '[OK] %s\n' "$(git --version)"
-        if flow=$(git flow version 2>/dev/null) && valid_flow_version "$flow"; then flow_ok=1; fi
+        if [[ $full -eq 1 ]] && flow=$(git flow version 2>/dev/null) && valid_flow_version "$flow"; then flow_ok=1; fi
     else printf '[MISSING] Git\n'; missing+=(Git); fi
-    if command -v gh >/dev/null; then printf '[OK] GitHub CLI\n'; else printf '[MISSING] GitHub CLI\n'; missing+=(GitHub); fi
-    if [[ $flow_ok -eq 1 ]]; then printf '[OK] Git Flow Next %s\n' "$flow"; else printf '[MISSING/OLD] Git Flow Next 2.1.0+\n'; fi
+    if [[ $full -eq 0 ]]; then flow_ok=1; fi
+    if command -v gh >/dev/null; then printf '[OK] GitHub CLI\n'; elif [[ $full -eq 0 ]]; then printf '[NOTE] GitHub CLI is optional for local work.\n'; else printf '[MISSING] GitHub CLI\n'; missing+=(GitHub); fi
+    if [[ $full -eq 1 ]]; then
+        if [[ $flow_ok -eq 1 ]]; then printf '[OK] Git Flow Next %s\n' "$flow"; else printf '[MISSING/OLD] Git Flow Next 2.1.0+\n'; fi
+    fi
     if [[ $check -eq 1 ]]; then [[ ${#missing[@]} -eq 0 && $flow_ok -eq 1 ]]; return $?; fi
     if [[ ${#missing[@]} -gt 0 ]]; then
         for item in "${missing[@]}"; do install_package "$os" "$item" || printf '[NOTE] %s was not installed.\n' "$item"; done

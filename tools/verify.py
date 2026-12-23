@@ -18,7 +18,7 @@ def run(*command, env=None):
 
 
 def tests():
-    print("Simulated GitHub responses and missing tools are expected in the test fixtures.", flush=True)
+    print("Running offline tests with simulated GitHub responses.", flush=True)
     for suite in ("tools/tests", ".github/scripts"):
         run(*PYTHON, "-m", "unittest", "discover", "-b", "-s", suite, "-p", "test_*.py")
     if os.name == "nt":
@@ -80,7 +80,6 @@ if __name__ == "__main__":
     parser.add_argument("--prerelease", default="", help="Optional suffix, e.g. rc.1")
     parser.add_argument("--format", action="store_true", help="Require clang-format and check C++ sources")
     parser.add_argument("--full", action="store_true", help="Also test an isolated rc.1 build and all CLI channels")
-    parser.add_argument("--github", action="store_true", help="Also query live GitHub settings read-only via gh")
     args = parser.parse_args()
     if args.tools_only and (args.full or args.prerelease):
         parser.error("--tools-only cannot validate native builds")
@@ -109,6 +108,3 @@ if __name__ == "__main__":
             with tempfile.TemporaryDirectory(prefix="verify-", dir=ROOT / "build") as directory:
                 builds(Path(directory), suffix)
     print("Selected local checks passed. No GitHub writes.", flush=True)
-    if args.github:
-        print("Read-only GitHub inventory. Review pending and unknown items separately.", flush=True)
-        run(*PYTHON, "tools/github_admin.py", "audit")

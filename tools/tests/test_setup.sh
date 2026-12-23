@@ -41,4 +41,9 @@ if main --check >/dev/null; then
 else
     [[ $? -eq 1 ]]
 fi
+find_python() { printf 'python3\n'; }
+usable_command() { [[ "$1" == git ]]; }
+git() { [[ "$1" == --version ]] && printf 'git version offline\n'; }
+main --check >/dev/null
+if main --check --full >/dev/null; then exit 1; fi
 printf '[OK] POSIX bootstrap tests passed.\n'

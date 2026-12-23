@@ -1,6 +1,6 @@
 # Bootstrap the optional developer helper without requiring Python first.
 [CmdletBinding()]
-param([switch]$Check)
+param([switch]$Check, [switch]$Full)
 
 $ErrorActionPreference = 'Stop'
 $Root = $PSScriptRoot
@@ -145,15 +145,17 @@ function Invoke-Bootstrap {
     $missing = @()
     if ($tools.Python) { Write-Host "[OK] Python $($tools.Python.Version)" } else { Write-Host '[MISSING] Python 3.11+'; $missing += @(@{ Name='Python 3.14'; Id='Python.Python.3.14' }) }
     if ($tools.Git) { Write-Host '[OK] Git' } else { Write-Host '[MISSING] Git'; $missing += @(@{ Name='Git'; Id='Git.Git' }) }
-    if ($tools.GitHub) { Write-Host '[OK] GitHub CLI' } else { Write-Host '[MISSING] GitHub CLI'; $missing += @(@{ Name='GitHub CLI'; Id='GitHub.cli' }) }
-    $flowOk = $false
-    if ($tools.Git) {
+    if ($tools.GitHub) { Write-Host '[OK] GitHub CLI' } elseif (-not $Full) { Write-Host '[NOTE] GitHub CLI is optional for local work.' } else { Write-Host '[MISSING] GitHub CLI'; $missing += @(@{ Name='GitHub CLI'; Id='GitHub.cli' }) }
+    $flowOk = -not $Full
+    if ($Full -and $tools.Git) {
         try {
             $flow = & $tools.Git.Source flow version 2>$null
             $flowOk = ($LASTEXITCODE -eq 0 -and (Test-FlowVersion "$flow"))
         } catch { $flowOk = $false }
     }
-    if ($flowOk) { Write-Host "[OK] Git Flow Next $flow" } else { Write-Host '[MISSING/OLD] Git Flow Next 2.1.0+' }
+    if ($Full) {
+        if ($flowOk) { Write-Host "[OK] Git Flow Next $flow" } else { Write-Host '[MISSING/OLD] Git Flow Next 2.1.0+' }
+    }
     if ($Check) { if ($missing.Count -eq 0 -and $flowOk) { return 0 }; return 1 }
     if ($missing.Count -gt 0) {
         foreach ($package in $missing) { $null = Install-Package $package.Name $package.Id }

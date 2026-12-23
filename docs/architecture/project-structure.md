@@ -9,7 +9,7 @@ and the planned organization of Tifore.
 - `cmake/` — Target-scoped C++ quality settings.
 - `compiler/include/` — Header templates. Generated headers belong in the build tree.
 - `docs/architecture/` — Project structure and [diagnostics](diagnostics.md).
-- `docs/development/` — Contribution, release and administration guides.
+- `docs/development/` — Contribution, testing and packaging guides.
 - `tools/` and `tools/tests/` — Developer commands, local verification and offline tests.
 - `setup.ps1` and `setup.sh` — Optional developer environment setup.
 - `compiler/` — Native compiler implementation.

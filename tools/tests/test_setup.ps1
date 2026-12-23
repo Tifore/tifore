@@ -29,4 +29,9 @@ $Check = $true
 # The expected failure is simulated. Suppress only the mocked host output.
 $probeResult = Invoke-Bootstrap 6>$null
 Assert-True ($probeResult -eq 1) 'Missing tools should return 1'
+function Get-CoreTools { return @{ Python = @{ Version='3.11' }; Git = @{ Source='missing-git-probe' }; GitHub = $null } }
+$Full = $false
+Assert-True ((Invoke-Bootstrap 6>$null) -eq 0) 'Local use must only require Git and Python'
+$Full = $true
+Assert-True ((Invoke-Bootstrap 6>$null) -eq 1) 'Full toolset should report missing tools'
 Write-Host '[OK] PowerShell bootstrap tests passed.'

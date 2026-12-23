@@ -37,9 +37,11 @@ Le compilateur ne permet pas encore de compiler les fichiers source `.tfr`.
 
 ## Contribuer
 
-Consultez le [guide de vérification en français](docs/development/verification.fr.md) et le [guide de contribution](CONTRIBUTING.md). Depuis la racine du dépôt, lancez `python -B tools/verify.py` sous Windows ou `python3 -B tools/verify.py` sous Linux et macOS.
+Consultez le [guide de contribution](CONTRIBUTING.md) et les [commandes en français](docs/development/developer-tools.fr.md).
+Pour vérifier les scripts hors ligne, utilisez `python -B tools/verify.py --tools-only` sous Windows
+ou `python3 -B tools/verify.py --tools-only` sous Linux et macOS.
 
-Après installation, lancez `git tifore` pour voir la prochaine étape ou consultez le [guide des commandes en français](docs/development/developer-tools.fr.md). Git Flow et GitHub restent utilisables directement.
+Après installation de l’outil facultatif, `git tifore test` compile le projet et lance CTest.
 
 ## Licence
 

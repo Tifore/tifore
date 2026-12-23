@@ -37,9 +37,11 @@ The compiler cannot compile `.tfr` source files yet.
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). Run `python -B tools/verify.py` on Windows or `python3 -B tools/verify.py` on Linux and macOS for offline checks and isolated native builds.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to work from a fork. For offline tests run
+`python -B tools/verify.py --tools-only` on Windows or `python3 -B tools/verify.py --tools-only` on Linux and macOS.
 
-After setup, run `git tifore` for the next step or see the optional [Tifore developer helper](docs/development/developer-tools.md). Standard Git Flow and GitHub workflows remain supported.
+The optional [developer helper](docs/development/developer-tools.md) supports local builds,
+tests and pull requests. After setup, try `git tifore test`.
 
 ## License
 

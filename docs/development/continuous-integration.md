@@ -60,7 +60,7 @@ Each native Release job installs and smoke-tests the local package. A separate
 [manual package workflow](releases.md) retains artifacts. The ARM64 nightly checks
 its package locally without publishing it.
 
-To inspect scheduled runs, use `python -B tools/github_admin.py audit`.
+To inspect scheduled runs, open the Actions tab of the repository.
 For a run ID, inspect `gh run view ID --json event,headSha,attempt,conclusion,jobs`.
 Compare the attempted job, source revision and runner acquisition annotation.
 A manually dispatched run does not establish that the schedule fired. Queue

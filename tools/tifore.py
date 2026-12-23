@@ -42,7 +42,12 @@ def run(*args, check=True, live=False):
         raise ToolError(f"Command not found: {args[0]}") from error
     if check and result.returncode:
         # Never print authentication diagnostic output or token material.
-        raise ToolError(f"{args[0]} {args[1]} failed (exit {result.returncode})")
+        hint = ""
+        if args[:2] == ("gh", "api") and "graphql" in args:
+            hint = " Check gh auth status and Project access. Use --no-track to skip card updates."
+        elif args[:2] == ("gh", "project"):
+            hint = " Check Project write access, then rerun git tifore sync."
+        raise ToolError(f"{args[0]} {args[1]} failed (exit {result.returncode}).{hint}")
     return result
 
 
@@ -391,6 +396,8 @@ def create_pr(args):
         print("No changes made; use GitHub to edit the existing PR.")
         return 0
     head = git("rev-parse", "HEAD").stdout.strip()
+    if getattr(args, "original", (branch, head)) != (branch, head):
+        raise ToolError("Topic changed after preparing the PR. Review the current commits.")
     published = remote_head(branch)
     if published is not None and published != head:
         raise ToolError("The remote topic differs from HEAD. Reconcile or push normally before creating a PR.")
@@ -444,10 +451,14 @@ def create_pr(args):
         raise ToolError("PR creation failed after publication. Check GitHub; rerun safely if no PR exists.") from error
     print("Created PR:", json.dumps(url))
     print("Review the referenced issue and CI on GitHub before merging.")
-    if getattr(args, "track", False):
+    if getattr(args, "track", False) or getattr(args, "guided", False):
         match = re.fullmatch(r"https://github\.com/Tifore/tifore/pull/([1-9][0-9]*)", url, re.IGNORECASE)
         if not match:
             raise ToolError("PR created; unexpected URL. Use track-pr with its number manually.")
+        if getattr(args, "guided", False):
+            from tifore_workflow import follow_up
+            return follow_up(int(match[1]), branch, number, head, tracking=args.track,
+                             expected_draft=args.draft, expected_closes=args.closes)
         try:
             track_pr(argparse.Namespace(number=int(match[1]), issue=number, complete=False, preview=False, yes=True))
         except (ToolError, ValueError, KeyError) as error:
@@ -578,6 +589,8 @@ def related_issue(pr, number):
 
 def tracking_plan(args):
     pr = get_pull_request(args.number)
+    if getattr(args, "expected_pr", pr) != pr:
+        raise ToolError("PR changed since link verification. Run git tifore sync again.")
     pr_topic(pr)
     state = pr["state"]
     if state not in ("OPEN", "MERGED"):
@@ -772,8 +785,9 @@ def positive_int(value):
 
 
 def actions(parser):
-    parser.add_argument("--preview", action="store_true", help="Show the plan without changing anything")
-    parser.add_argument("--yes", action="store_true", help="Explicitly approve the proposed changes")
+    choice = parser.add_mutually_exclusive_group()
+    choice.add_argument("--preview", action="store_true", help="Show the plan without changing anything")
+    choice.add_argument("--yes", action="store_true", help="Explicitly approve the proposed changes")
 
 
 def verify(args):
@@ -782,55 +796,114 @@ def verify(args):
     return run(sys.executable, "-B", "tools/verify.py", *flags, live=True, check=False).returncode
 
 
-def main(argv=None):
-    if sys.version_info < (3, 11):
-        raise SystemExit("Python 3.11 or newer is required.")
-    parser = argparse.ArgumentParser(prog="git tifore", description=__doc__)
-    commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("doctor", help="Check required development tools").set_defaults(handler=doctor)
-    p = commands.add_parser("verify", help="Run local verification, optionally followed by GitHub inventory")
+def parser():
+    import tifore_workflow as workflow
+
+    cli = argparse.ArgumentParser(
+        prog="git tifore", description="Run git tifore alone to see the next step.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog="Daily flow: start 12  ->  stage files  ->  pr -m MESSAGE --check  ->  finish.\n"
+               "Before your first task: setup, doctor.  Versions: release, hotfix.\n"
+               "Focused commands: verify, audit, track-pr, cleanup.\n"
+               "Use --preview for a plan and COMMAND -h for options.",
+        allow_abbrev=False)
+    commands = cli.add_subparsers(dest="command", metavar="COMMAND", title="Daily commands")
+    cli.set_defaults(handler=workflow.status)
+
+    def command(name, handler, help_text, **kwargs):
+        short_help = {"status", "issue", "start", "pr", "ready", "finish", "check", "sync"}
+        if name in short_help:
+            kwargs["help"] = help_text
+        p = commands.add_parser(name, description=help_text, allow_abbrev=False, **kwargs)
+        p.set_defaults(handler=handler)
+        return p
+
+    def pr_selector(p):
+        p.add_argument("number", nargs="?", type=positive_int, metavar="PR",
+                       help="Optional PR number on the current topic")
+        p.add_argument("--issue", type=positive_int, help="Override for an unnumbered branch")
+
+    command("status", workflow.status, "Show current work, closing links and next step")
+    p = command("issue", lambda a: issue(a) if a.number else issues(a), "List open issues or inspect one",
+                aliases=["issues"])
+    p.add_argument("number", nargs="?", type=positive_int, metavar="ISSUE")
+    p.add_argument("--limit", type=positive_int, default=30)
+    p = command("start", workflow.start, "Choose an issue and start its Git Flow branch")
+    p.add_argument("number", nargs="?", type=positive_int, metavar="ISSUE")
+    p.add_argument("--type", choices=TOPICS)
+    actions(p)
+
+    p = command("check", workflow.check, "Run doctor, full local tests and a read-only GitHub audit")
+    p.add_argument("--offline", action="store_true", help="Run the full local suite only")
+    p.add_argument("--format", action="store_true", help="Require clang-format")
+    p = command("pr", workflow.publish, "Publish committed work or fast-forward an existing PR")
+    p.add_argument("number", nargs="?", type=positive_int, metavar="ISSUE",
+                   help="Defaults to the number in the topic branch")
+    p.add_argument("-m", "--message", help="Commit the staged selection first, without adding files")
+    p.add_argument("--title", help="Override the proposed title on creation")
+    p.add_argument("--summary", action="append", help="Repeat for each new PR summary entry")
+    p.add_argument("--test", action="append", default=[], help="Repeat for each actual test")
+    p.add_argument("--check", action="store_true", help="Run full local tests before publishing")
+    visibility = p.add_mutually_exclusive_group()
+    visibility.add_argument("--draft", action="store_true", help="Create a draft")
+    visibility.add_argument("--closes", action="store_true",
+                            help="Request closure on merge of a new ready PR to the default branch")
+    tracking = p.add_mutually_exclusive_group()
+    tracking.add_argument("--track", action="store_true", default=None, help="Sync Project cards (default for short form)")
+    tracking.add_argument("--no-track", dest="track", action="store_false", help="Skip Project access")
+    actions(p)
+    p = command("sync", workflow.sync, "Check the issue link and sync both Project cards")
+    pr_selector(p)
+    actions(p)
+    p = command("ready", workflow.ready, "Mark a draft ready and sync both cards")
+    pr_selector(p)
+    p.add_argument("--no-track", action="store_true", help="Skip Project access")
+    p.add_argument("--closes", action="store_true", help="Change the single Refs line to Closes for completed work")
+    actions(p)
+    p = command("finish", workflow.finish, "Merge a reviewed PR after confirmation, verify CI and clean up")
+    pr_selector(p)
+    p.add_argument("--preview", action="store_true", help="Only show the plan")
+    for kind in ("release", "hotfix"):
+        p = command(kind, version_branch, f"Start a local {kind} branch without publishing")
+        p.add_argument("version", help="Version without the v prefix")
+        actions(p)
+
+    # Focused operations stay available for existing scripts and interrupted runs.
+    p = command("setup", setup, "Install the local alias and review Git Flow sync")
+    actions(p)
+    command("doctor", doctor, "Check installed tools and authentication")
+    p = command("verify", verify, "Run selected tests with optional GitHub inventory")
     choice = p.add_mutually_exclusive_group()
     choice.add_argument("--tools-only", action="store_true", help="Skip native builds")
     choice.add_argument("--full", action="store_true", help="Verify base and RC builds")
     p.add_argument("--format", action="store_true", help="Require clang-format")
-    p.add_argument("--github", action="store_true", help="Also read GitHub settings with gh")
-    p.set_defaults(handler=verify)
-    p = commands.add_parser("audit", help="Read GitHub settings and automation evidence")
-    p.set_defaults(handler=lambda _: run(sys.executable, "-B", "tools/github_admin.py", "audit",
-                                         live=True, check=False).returncode)
-    p = commands.add_parser("setup", help="Install the local alias and review Git Flow sync")
-    actions(p); p.set_defaults(handler=setup)
-    p = commands.add_parser("issues", help="List open issues"); p.add_argument("--limit", type=positive_int, default=30); p.set_defaults(handler=issues)
-    p = commands.add_parser("issue", help="Inspect one issue"); p.add_argument("number", type=positive_int); p.set_defaults(handler=issue)
-    p = commands.add_parser("start", help="Create a local Git Flow topic from an issue")
-    p.add_argument("number", type=positive_int); p.add_argument("--type", choices=TOPICS)
-    actions(p); p.set_defaults(handler=start)
-    p = commands.add_parser("pr", help="Publish a regular topic and create a pull request")
-    p.add_argument("number", nargs="?", type=positive_int, help="Issue number; inferred from numbered branches")
-    p.add_argument("--title", required=True)
-    p.add_argument("--summary", action="append", required=True, help="Repeat for each actual change")
-    p.add_argument("--test", action="append", default=[], help="Repeat for each actual test; defaults to Not run")
-    p.add_argument("--draft", action="store_true")
-    p.add_argument("--track", action="store_true", help="Update the PR and explicitly referenced issue in the Project (requires permission)")
-    p.add_argument("--closes", action="store_true", help="Explicitly request issue closure on merge to the default branch")
-    actions(p); p.set_defaults(handler=create_pr)
-    p = commands.add_parser("track-pr", help="Review and synchronize explicit Project statuses")
-    p.add_argument("number", type=positive_int, help="Pull request number")
-    p.add_argument("--issue", type=positive_int, help="Explicit related issue number")
-    p.add_argument("--complete", action="store_true", help="Explicitly mark the selected issue Done after checked merge")
-    actions(p); p.set_defaults(handler=track_pr)
-    p = commands.add_parser("cleanup", help="Safely remove a merged local regular topic after remote deletion")
-    p.add_argument("number", type=positive_int, help="Merged pull request number")
-    actions(p); p.set_defaults(handler=cleanup)
-    for kind in ("release", "hotfix"):
-        p = commands.add_parser(kind, help=f"Start a local {kind} branch without publishing")
-        p.add_argument("version", help="Version without the v prefix")
-        actions(p)
-        p.set_defaults(handler=version_branch)
-    args = parser.parse_args(argv)
+    p.add_argument("--github", action="store_true", help="Read GitHub settings")
+    command("audit", lambda _: run(sys.executable, "-B", "tools/github_admin.py", "audit",
+                                   live=True, check=False).returncode, "Only read GitHub settings")
+    p = command("track-pr", track_pr, "Sync an explicit PR, optionally a selected issue")
+    p.add_argument("number", type=positive_int)
+    p.add_argument("--issue", type=positive_int)
+    p.add_argument("--complete", action="store_true", help="Mark the explicit issue Done after checked merge")
+    actions(p)
+    p = command("cleanup", cleanup, "Clean up a PR merged on GitHub")
+    p.add_argument("number", type=positive_int)
+    actions(p)
+    return cli
+
+
+def main(argv=None):
+    if sys.version_info < (3, 11):
+        raise SystemExit("Python 3.11 or newer is required.")
+    argv = sys.argv[1:] if argv is None else argv
+    if argv and argv[0] == "help":
+        argv = [*argv[1:], "--help"]
+    args = parser().parse_args(argv)
     try:
         return args.handler(args)
-    except (ToolError, ValueError, KeyError) as error:
+    except subprocess.TimeoutExpired:
+        print("Error: request timed out. Check GitHub before retrying.", file=sys.stderr)
+        return 1
+    except (ToolError, ValueError, KeyError, TypeError, RuntimeError) as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1
     except (KeyboardInterrupt, EOFError):
@@ -839,4 +912,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    # Expose a single module instance to the command handlers, including the same ToolError.
+    sys.modules["tifore"] = sys.modules[__name__]
     sys.exit(main())

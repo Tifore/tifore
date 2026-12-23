@@ -100,87 +100,100 @@ It checks for duplicate local and remote topic names, fetches `develop`, permits
 only a fast-forward of the local base, and delegates topic creation to the real
 `git flow <type> start` command. It never resets a divergent branch, stashes
 changes, publishes a branch or mutates an issue. If there is a partial failure,
-inspect `git status` before proceeding. Fork-based guided start, release/hotfix
-and support flows are not implemented yet; use normal Git Flow for these cases.
+inspect `git status` before proceeding. Use ordinary Git Flow for forks and support branches. The version commands
+are documented in [version branches](releases.md).
 
-## From committed work to a pull request
+## Daily commands
 
-Commit your changes normally. To preview the PR (including the issue's
-milestone and the real destination from .gitflow):
+Use `git tifore` for read-only guidance about the current branch and PR.
+`git tifore help` works without a GitHub connection. `git tifore help pr`
+shows the options for one command. See the [French walkthrough](developer-tools.fr.md).
+
+| Task | Command |
+| --- | --- |
+| List open issues, or show one | `git tifore issue` or `git tifore issue 12` |
+| Choose an issue and prepare its branch | `git tifore start` or `git tifore start 12` |
+| Check tools, full builds and GitHub settings | `git tifore check` |
+| Run only the full local suite | `git tifore check --offline` |
+| Commit staged files, test and publish | `git tifore pr -m "ci: improve checks" --check` |
+| Publish already committed work | `git tifore pr` |
+| Check links and correct Project cards | `git tifore sync` |
+| Exit draft and sync cards | `git tifore ready` |
+| Merge a reviewed PR and clean up | `git tifore finish` |
+
+## From a branch to a pull request
+
+Select intended files explicitly in your IDE or with `git add`. The optional
+`-m` inspects the index, runs `git diff --cached --check` and proposes a local
+commit. It rejects unstaged changes and new files outside the selection.
+`--preview` with `-m` stops at the proposed commit. Without `-m`, previews
+can query GitHub but never commit, test or publish. If testing fails after
+a commit, fix the problem locally. An existing commit survives a cancelled
+publication. Omit `-m` when resuming publication.
+
+`git tifore pr` uses the issue number in the topic, the configured base, the
+latest commit subject and up to ten non-merge commit subjects since the local
+remote-tracking base. Review the proposed text. Add `--summary` for longer
+histories. New PRs inherit the issue milestone. `--check` runs the full local
+suite and reports success in a new PR body only after the suite has passed.
+A new PR without test evidence says "Not run".
+
+For an existing PR, the short form offers a normal fast-forward push of the
+committed work. It preserves the description, milestone and draft state.
+It refuses a diverged history or a changed remote and never force-pushes.
+Use `git tifore sync` to retry only the Project step after native auto-add.
+
+The longer scripted form is still available.
 
 ```sh
-git tifore pr 12 --title "chore: improve developer workflow" --summary "Add guided pull request creation" --test "Offline helper tests passed" --preview
+git tifore pr 12 --title "ci: improve checks" --summary "Exercise the offline checks" --test "Tests passed locally" --preview
 ```
 
-Repeat `--summary` and `--test` for multiple entries. If no test is supplied,
-the generated description says "Not run"; never claim unperformed tests.
-The issue number may be omitted on a numbered branch such as
-`chore/12-developer-workflow`. An explicit conflicting number is rejected.
-Use `--draft` if review is not yet requested.
+With an explicit title or summary, this command only creates a new PR and
+keeps tracking opt-in via `--track`. The short form syncs by default. Both
+support `--no-track` for contributors without Project access. New drafts use
+`--draft`. A read or permission failure after publication leaves a real PR.
+Inspect the URL before retrying.
 
-Remove `--preview` when you have reviewed the plan and the working tree is
-clean. The helper confirms before publishing through Git Flow Next and
-uses GitHub CLI to create the PR. No force push, fork creation, merge or
-automatic commit is performed. If the branch is already published at the
-same commit, publication is skipped. If the remote differs, reconcile
-manually first. Existing open PRs are reported instead of recreated or edited.
-If GitHub creation fails after publication, check GitHub before retrying.
-The preview makes read-only remote requests; it does not fetch or push.
-The actual publish checks for committed work not yet in the target branch
-and revalidates the topic and remote after confirmation.
+## Issue intent and tracking
 
-By default, the description contains `Refs #12`: a reference, not a
-Development closing link. Only request `--closes` when that issue is fully
-addressed and the target is GitHub's default branch. The helper refuses
-`--closes` for draft PRs or a non-default destination. When `main` becomes
-the default branch, ordinary PRs to `develop` must use references until an
-explicit lifecycle policy exists. Always review issue state and PR links
-on GitHub. Labels and Project auto-add remain the responsibility of the
-configured GitHub workflows. Project synchronization and cleanup are described below; merging remains
-a separate GitHub operation.
+`Refs #12` keeps work open. An empty Development section is expected.
+`git tifore pr --closes` is for a new, complete, non-draft PR targeting the
+default branch. For an existing PR, `git tifore ready --closes` explicitly
+requests replacement of a single matching Refs line after checking the
+current description and issue. It can also mark a draft ready. Avoid
+simultaneous description edits. GitHub operations are separate, so check the
+PR after any partial failure. Never request closure for incomplete work.
 
-## Track a pull request in Tifore Development
+`git tifore sync` discovers the PR on the current topic. For older branches
+without a number, pass `--issue 12`. The body must contain a single matching
+Refs or Closes line. The helper also checks GitHub's closing issue URLs,
+including manual links. A missing, conflicting or ambiguous link stops the
+guided operation. A body alone never selects a card.
 
-Authorized maintainers can sync the Project status (first preview):
+Open drafts and PRs requiring changes move to In Progress. Other ready PRs
+move to In Review. Project updates require access to Tifore Development.
+Use `git tifore track-pr 27 --issue 12` for explicit tracking by number.
+`track-pr` without `--issue` still only targets the PR. `--complete` is a
+separate explicit action on a merged PR after checking its push CI. It may
+close the issue through native automation. The optional
+[server workflow](project-automation.md) is independent of the local commands.
 
-```sh
-git tifore track-pr 20 --issue 12 --preview
-git tifore track-pr 20 --issue 12
-```
+## Finish or resume
 
-Open ready PRs move to In Review, while drafts or changes-requested PRs
-move to In Progress. The PR card is selected by its exact URL.
-An issue card is updated only if the maintainer explicitly passes its number
-and the PR contains the matching reference. PR body text never selects an
-issue or authorizes closing one. Reopened cards reset through the native
-Project workflow; an unexpected Done card is preserved for manual review.
-Closed-without-merge PRs are not marked Done by this helper.
+Review the PR first. `git tifore finish --preview` explains the plan.
+`git tifore finish` requires the current regular topic, clean files, the
+expected PR head, a ready PR and a typed confirmation such as `MERGE 27`.
+It waits for checks, checks the five CI jobs, rereads the PR and uses
+`gh pr merge --merge --match-head-commit`. It never uses an administrator
+override. GitHub enforces the active branch rules.
 
-Add `--track` to the PR creation command to request the same Project update
-immediately after creation. This is opt-in because not every contributor
-has organization Project write access. Native Project automation adds the
-cards; if it is still processing, wait briefly and retry `track-pr`.
-The GitHub CLI session must already have the appropriate project scope and
-permissions. A missing permission never prompts for or stores a token.
-
-On a merged PR, `track-pr` checks the five CI matrix jobs and updates the PR
-card to Done. The optional `--complete` also requires a successful CI push
-on the exact merge commit before completing the issue. A reference alone
-does not complete the issue. Only when
-the intended work is fully completed and explicitly approved, run
-`git tifore track-pr <pr-number> --issue <issue-number> --complete --preview`,
-then remove preview after reviewing the plan. Done may close that issue via
-native automation. Never use `--complete` for issue #12 while more lifecycle
-work is planned. Missing or unsuccessful required CI jobs, missing or
-archived cards, unrelated issues and stale plans stop the update.
-If a later edit fails, rerun the plan to update only remaining items.
-The helper does not write to unrelated cards.
-
-Native Project workflows still operate independently. The privileged
-server-side automation for PR events outside this helper, including forks,
-is not implemented; no GitHub App or broad token is introduced here.
-Only regular same-repository topics targeting their configured parent
-are supported in this increment.
+The helper waits for push CI on the exact merge commit before running
+local cleanup. It relies on GitHub to delete the remote branch. On a
+timeout or failure, inspect Actions. Run `git tifore finish` again from the
+same branch to resume after a verified merge. A PR already merged on GitHub
+cannot be merged again by this operation. No automatic issue completion is
+added. For manual merges, the original cleanup command is also available.
 
 ## Clean up after a checked merge
 
@@ -206,7 +219,7 @@ Resolve exceptional cases manually; there is no reset or force-delete.
 ## Scope and tests
 
 The helper implements onboarding, diagnostics, issue inspection, guided local
-branch creation, ordinary-topic PR publication, opt-in Project tracking and
+branch creation, ordinary-topic PR publication, guided Project tracking and
 verified post-merge local cleanup. Project changes require an authenticated
 maintainer. See [version branches](releases.md) for the release and hotfix helpers and
 [Project automation](project-automation.md) for the optional server workflow.
@@ -215,7 +228,7 @@ Use normal Git commands for forks and support branches.
 Run the isolated tests with:
 
 ```sh
-python3 -B tools/tests/test_tifore.py
+python3 -B tools/tifore.py verify --tools-only
 ```
 
 The Linux Debug CI job runs these tests and the Bash bootstrap tests; macOS

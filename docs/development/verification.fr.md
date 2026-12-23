@@ -2,11 +2,11 @@
 
 ## 1. Tester en une commande
 
-Depuis la racine du dépôt sous Windows, lance `git tifore verify --full --github`.
-Le script exécute les tests locaux puis, s'ils réussissent, lit la configuration
-GitHub avec `gh`. Il ne modifie ni les branches ni les paramètres du dépôt.
+Depuis la racine du dépôt sous Windows, lance `git tifore check`.
+La commande lance le diagnostic, exécute les tests locaux puis lit la configuration
+GitHub avec `gh`. Elle ne modifie ni les branches ni les paramètres du dépôt.
 
-Pour travailler hors ligne, lance `git tifore verify --full`. Sans l'alias,
+Pour travailler hors ligne, lance `git tifore check --offline`. Sans l'alias,
 utilise `python -B tools/verify.py --full`. Sous Linux ou macOS, remplace
 `python` par `python3`. Il faut Python 3.11 ou plus récent, CMake 4.5.2 ou
 plus récent et un compilateur compatible C++26. Les essais locaux ne demandent

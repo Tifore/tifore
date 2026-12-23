@@ -23,6 +23,14 @@ The setup check tests the optional developer workflow prerequisites. To install
 the repository-local Git alias after review, run `.\setup.ps1` or `bash setup.sh`.
 See [developer tools](docs/development/developer-tools.md). Never supply a GitHub App key.
 
+## Guided shortcut
+
+On an ordinary topic in the main repository, `git tifore` suggests the next step.
+Try `git tifore start` to choose an issue. After reviewing and staging your files,
+`git tifore pr -m "ci: improve checks" --check` commits that selection, tests
+it and offers to publish it. Review on GitHub before `git tifore finish`.
+See [daily commands](docs/development/developer-tools.md#daily-commands).
+
 ## Work on a change
 
 1. Choose one open issue. Start from the latest `develop`. With Git Flow Next use

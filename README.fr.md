@@ -35,6 +35,14 @@ Tifore est actuellement en phase de développement initial. L'environnement de c
 
 Le compilateur ne permet pas encore de compiler les fichiers source `.tfr`.
 
+## Contribuer
+
+Consultez le [guide de contribution](CONTRIBUTING.md) et les [commandes en français](docs/development/developer-tools.fr.md).
+Pour vérifier les scripts hors ligne, utilisez `python -B tools/verify.py --tools-only` sous Windows
+ou `python3 -B tools/verify.py --tools-only` sous Linux et macOS.
+
+Après installation de l’outil facultatif, `git tifore test` compile le projet et lance CTest.
+
 ## Licence
 
 Tifore est distribué sous la licence Apache 2.0. Consultez le fichier [LICENSE](LICENSE) pour plus d'informations.

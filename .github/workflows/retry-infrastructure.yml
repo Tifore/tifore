@@ -1,0 +1,40 @@
+name: Retry CI infrastructure
+
+on:
+  schedule:
+    - cron: '7,37 * * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview eligible retries without requesting them
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: write
+  checks: read
+  pull-requests: read
+
+concurrency:
+  group: retry-ci-infrastructure
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Retry unavailable macOS runners
+    if: github.repository == 'Tifore/tifore' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    steps:
+      - name: Check out trusted default-branch automation
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test retry policy
+        run: python3 -B .github/scripts/test_retry_infrastructure.py
+      - name: Inspect recent runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TIFORE_RETRY_DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: python3 -B .github/scripts/retry_infrastructure.py

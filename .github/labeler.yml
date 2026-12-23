@@ -1,0 +1,68 @@
+# Git Flow prefixes describe the intent of a pull request.
+# Changed paths add labels for the affected parts of the project.
+
+enhancement:
+  - head-branch: ['^feature/']
+
+bug:
+  - head-branch: ['^bugfix/']
+
+hotfix:
+  - head-branch: ['^hotfix/']
+
+release:
+  - head-branch: ['^release/']
+
+support:
+  - head-branch: ['^support/']
+
+refactoring:
+  - head-branch: ['^refactor/']
+
+documentation:
+  - any:
+      - head-branch: ['^docs/']
+      - changed-files:
+          - any-glob-to-any-file: ['docs/**', '**/*.md']
+
+testing:
+  - any:
+      - head-branch: ['^test/']
+      - changed-files:
+          - any-glob-to-any-file: ['tests/**', '**/tests/**']
+
+performance:
+  - head-branch: ['^perf/']
+
+ci:
+  - any:
+      - head-branch: ['^ci/']
+      - changed-files:
+          - any-glob-to-any-file: ['.github/workflows/**', '.github/labeler.yml']
+
+maintenance:
+  - any:
+      - head-branch: ['^chore/']
+      - changed-files:
+          - any-glob-to-any-file: ['.gitflow', '.gitignore']
+
+experimental:
+  - head-branch: ['^experiment/']
+
+build:
+  - any:
+      - head-branch: ['^build/']
+      - changed-files:
+          - any-glob-to-any-file: ['**/CMakeLists.txt', '**/CMakePresets.json', 'cmake/**', '**/cmake/**', '**/*.cmake']
+
+compiler:
+  - changed-files:
+      - any-glob-to-any-file: ['compiler/**']
+
+runtime:
+  - changed-files:
+      - any-glob-to-any-file: ['runtime/**']
+
+stdlib:
+  - changed-files:
+      - any-glob-to-any-file: ['stdlib/**']

@@ -1,0 +1,7 @@
+#pragma once
+
+#include <string_view>
+
+namespace tifore {
+inline constexpr std::string_view version = "@TIFORE_VERSION@";
+} // namespace tifore

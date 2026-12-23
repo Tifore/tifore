@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [main, develop]
+  pull_request:
+    branches: [main, develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: ${{ matrix.platform.name }} / ${{ matrix.build_type }}
+    runs-on: ${{ matrix.platform.runner }}
+    timeout-minutes: ${{ matrix.build_type == 'Debug + Release' && 40 || 20 }}
+    strategy:
+      fail-fast: false
+      matrix:
+        build_type: [Debug, Release]
+        platform:
+          - name: Windows x64 (MSVC)
+            runner: windows-2025
+            cmake_archive: cmake-4.5.2-windows-x86_64.zip
+          - name: Linux x64 (GCC)
+            runner: ubuntu-26.04
+            cmake_archive: cmake-4.5.2-linux-x86_64.tar.gz
+        # One macOS runner builds and tests both configurations.
+        include:
+          - build_type: Debug + Release
+            platform:
+              name: macOS x64 (Apple Clang)
+              runner: macos-26-intel
+              cmake_archive: cmake-4.5.2-macos-universal.tar.gz
+
+    defaults:
+      run:
+        shell: pwsh
+
+    steps:
+      - name: Check out source code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Test workflow policies offline
+        if: matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug'
+        run: python3 -B -m unittest discover -b -s .github/scripts -p 'test_*.py'
+
+      - name: Test developer helper
+        if: matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug'
+        run: python3 -B -m unittest discover -b -s tools/tests -p 'test_*.py'
+
+      - name: Test POSIX bootstrap
+        if: (matrix.platform.runner == 'ubuntu-26.04' && matrix.build_type == 'Debug') || matrix.platform.runner == 'macos-26-intel'
+        shell: bash
+        run: |
+          bash -n setup.sh
+          bash tools/tests/test_setup.sh
+
+      - name: Test Windows bootstrap
+        if: matrix.platform.runner == 'windows-2025' && matrix.build_type == 'Debug'
+        run: ./tools/tests/test_setup.ps1
+
+      - name: Install CMake 4.5.2
+        env:
+          CMAKE_ARCHIVE: ${{ matrix.platform.cmake_archive }}
+        run: ./.github/scripts/install-cmake.ps1
+
+      - name: Configure, build and test
+        env:
+          BUILD_TYPE: ${{ matrix.build_type }}
+        run: ./.github/scripts/build-and-test.ps1
+
+      - name: Smoke-test native Release package
+        if: matrix.build_type != 'Debug'
+        run: |
+          $python = if ($IsWindows) { 'python' } else { 'python3' }
+          & $python -B tools/package.py

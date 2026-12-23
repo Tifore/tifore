@@ -35,6 +35,14 @@ Tifore is currently in its initial development stage. The build and debugging en
 
 The compiler cannot compile `.tfr` source files yet.
 
+## Contributing
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md) to work from a fork. For offline tests run
+`python -B tools/verify.py --tools-only` on Windows or `python3 -B tools/verify.py --tools-only` on Linux and macOS.
+
+The optional [developer helper](docs/development/developer-tools.md) supports local builds,
+tests and pull requests. After setup, try `git tifore test`.
+
 ## License
 
 Tifore is licensed under the Apache License 2.0. See [LICENSE](LICENSE) for details.

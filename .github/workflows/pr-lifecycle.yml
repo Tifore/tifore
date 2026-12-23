@@ -1,0 +1,72 @@
+name: Project lifecycle
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+    inputs:
+      pr:
+        description: Existing PR number
+        required: true
+        type: string
+      issue:
+        description: Optional explicitly authorized issue number
+        type: string
+      inherit:
+        description: Copy the open issue milestone if the PR has none
+        type: boolean
+        default: false
+      complete:
+        description: Mark that issue Done after checked merge (can close it)
+        type: boolean
+        default: false
+      apply:
+        description: Apply the reviewed plan if repository mode permits
+        type: boolean
+        default: false
+
+permissions: {}
+concurrency:
+  group: tifore-project-lifecycle
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    if: >-
+      github.repository == 'Tifore/tifore' && github.ref_protected &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.ref_name == 'develop' || github.ref_name == 'main') &&
+      (vars.TIFORE_PROJECT_MODE == 'preview' || vars.TIFORE_PROJECT_MODE == 'apply') &&
+      vars.TIFORE_PROJECT_APP_CLIENT_ID != ''
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Obtain an installation token through OIDC
+        id: app
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e
+        with:
+          client-id: ${{ vars.TIFORE_PROJECT_APP_CLIENT_ID }}
+          owner: Tifore
+          repositories: tifore
+      - name: Inspect or reconcile the project
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          CI_TOKEN: ${{ github.token }}
+          MILESTONE_TOKEN: ${{ inputs.inherit && inputs.apply && vars.TIFORE_PROJECT_MODE == 'apply' && github.token || '' }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          PROJECT_MODE: ${{ vars.TIFORE_PROJECT_MODE }}
+          PR_NUMBER: ${{ inputs.pr }}
+          ISSUE_NUMBER: ${{ inputs.issue }}
+          COMPLETE: ${{ inputs.complete }}
+          INHERIT: ${{ inputs.inherit }}
+          DO_APPLY: ${{ inputs.apply }}
+        run: python3 -B .github/scripts/pr_lifecycle.py

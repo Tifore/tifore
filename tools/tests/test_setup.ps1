@@ -55,13 +55,20 @@ $changed = $false
 try { Invoke-VisualCppPlan $modify @{ Action='Install' } } catch { $changed = $true }
 Assert-True $changed 'Changed action must not run'
 Assert-True (-not (Test-ManagedFlow $PSCommandPath)) 'Untrusted executable accepted'
+# Keep the host Git configuration and its expected exit code 1 out of the
+# test process. GitHub Actions propagates the last native exit code.
+function Test-GitFlowAliasAbsent { return $false }
 & {
     function Get-ManagedFlowPath { return $PSCommandPath }
     function Test-ManagedFlow { return $true }
+    function Test-GitFlowAliasAbsent { return $true }
     function Get-ToolVersion { return '1.12.3 (AVH Edition)' }
-    $fakeGit = @{ Source=(Get-Command git -CommandType Application | Select-Object -First 1).Source }
+    $fakeGit = @{ Source='mock-git' }
     $state = Get-FlowPlan $fakeGit
-    Assert-True ($state.Action -eq 'Direct') 'Verified copy ignored when Git resolves AVH'
+    Assert-True ($state.Action -eq 'Direct' -and $state.Reason -match 'AVH Edition') 'Verified copy ignored when Git resolves AVH'
+    function Test-GitFlowAliasAbsent { return $false }
+    function Get-ToolVersion { throw 'Unexpected git flow invocation with a possible alias' }
+    Assert-True ((Get-FlowPlan $fakeGit).Action -eq 'Direct') 'Unsafe probe must fall back to the verified copy'
     function Test-ManagedFlow { return $false }
     Assert-True ((Get-FlowPlan $fakeGit).Action -eq 'Review') 'Modified executable must be preserved and blocked'
 }

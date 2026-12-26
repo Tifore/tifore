@@ -343,6 +343,14 @@ function Test-ManagedFlow([string]$File) {
     return Test-FlowVersion (Get-ToolVersion $File @('version'))
 }
 
+function Test-GitFlowAliasAbsent([string]$GitPath) {
+    try {
+        $null = & $GitPath config --get-all alias.flow 2>$null
+        # Git returns 1 for a missing key. Only that result permits the probe.
+        return ($LASTEXITCODE -eq 1)
+    } catch { return $false }
+}
+
 function Get-FlowPlan($Git) {
     $managed = Get-ManagedFlowPath
     $present = $managed -and (Test-Path -LiteralPath $managed)
@@ -351,12 +359,7 @@ function Get-FlowPlan($Git) {
     }
     $detail = 'Git is missing.'
     if ($Git) {
-        $safe = $false
-        try {
-            $null = & $Git.Source config --get-all alias.flow 2>$null
-            $safe = $LASTEXITCODE -eq 1
-        } catch { $safe = $false }
-        if ($safe) {
+        if (Test-GitFlowAliasAbsent $Git.Source) {
             $version = Get-ToolVersion $Git.Source @('flow', 'version')
             if (Test-FlowVersion $version) { return @{ Action='Ready'; Name="git flow version = $version" } }
             $detail = if ($version) { "git flow version returned $version" } else { 'git flow version unavailable' }

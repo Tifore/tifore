@@ -191,13 +191,16 @@ class LocalGit(unittest.TestCase):
             if key.startswith("GIT_"):
                 del os.environ[key]
         os.environ.update(GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1", GIT_ALLOW_PROTOCOL="file")
-        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        # Match tifore.ROOT even when TEMP uses a short Windows name or a symlink.
+        root = Path(self.enterContext(tempfile.TemporaryDirectory())).resolve(strict=True)
         self.work = root/"local"
         self.work.mkdir()
         self.bare = root/"fork.git"
         shutil.copyfile(t.ROOT/".gitflow", self.work/".gitflow")
         self.enterContext(patch.object(t,"ROOT",self.work))
         t.git("init","-q","-b","develop")
+        # Negative tests must not pass just because the checkout itself is invalid.
+        t.check_repository()
         t.git("config","user.name","Offline")
         t.git("config","user.email","offline@example.invalid")
         t.git("config","core.hooksPath",str(root/"empty-hooks"))

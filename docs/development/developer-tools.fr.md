@@ -4,11 +4,54 @@
 
 ## Première installation
 
-Crée ton fork personnel de Tifore sur GitHub puis clone-le. Depuis la racine
-d’une copie de confiance, lance `.\setup.ps1` sous Windows ou `bash setup.sh`
-sous Linux et macOS. L’option `-Check` ou `--check` vérifie les outils sans
-rien installer. Git et Python 3.11 ou plus récent suffisent pour créer l’alias
-dans ce clone. L’option `-Full` ou `--full` inclut aussi GitHub CLI et Git Flow Next.
+Crée ton fork personnel de Tifore sur GitHub puis clone-le.
+Depuis une copie de confiance, choisis une seule commande sous Windows.
+
+| Commande | Effet |
+| --- | --- |
+| `.\setup.ps1` | Python 3.11+, Git et alias local `git tifore` |
+| `.\setup.ps1 -Full` | Ajoute GitHub CLI, Git Flow Next, CMake et CTest 4.5.2+, Ninja, LLVM pour clang-format et les outils C++ de Visual Studio 18 ou plus récent |
+| `.\setup.ps1 -Full -SkipNative` | Omet la chaîne C++, CMake, Ninja et LLVM |
+| `.\setup.ps1 -Full -Check` | Affiche les dépendances manquantes sans rien installer |
+
+Après confirmation, le script utilise WinGet pour les outils courants,
+vérifie l’archive de Git Flow Next par SHA-256 et actualise le PATH du terminal.
+Il peut ajouter les dossiers nécessaires au PATH utilisateur.
+
+### Outils C++ sous Windows
+
+Avec `.\setup.ps1 -Full`, vérifie le chemin proposé avant de répondre `y`.
+Le script utilise les commandes Microsoft en mode silencieux. Le téléchargement
+peut être volumineux et Windows peut demander une élévation de privilèges.
+
+- `[INSTALL]` télécharge le programme d’installation stable de Build Tools.
+- `[MODIFY]` ajoute les composants C++ x64 et le SDK Windows manquants.
+- `[RECOVER]` cible une installation stable de Build Tools 18 incomplète
+  et identifiée sans ambiguïté. Le script réessaie l’installation au même
+  emplacement, puis une modification si nécessaire. Il vérifie la signature
+  Microsoft des exécutables avant de les lancer.
+- Si l’installation reste incomplète, `REPAIR` autorise une tentative de
+  réparation qui peut réinitialiser des réglages. Entrée arrête la procédure.
+  Aucune désinstallation automatique.
+- `[RESTART]` demande de redémarrer Windows avant de relancer la même commande.
+  `[REVIEW]` et `[BLOCKED]` signalent un problème. La ligne `[LOG]` donne le
+  chemin du journal local quand il est disponible.
+
+`.\setup.ps1 -Full -Check` vérifie les composants et les fichiers du SDK
+sans installation. `git tifore test` vérifie ensuite la compilation et les tests.
+
+Si Git lance une ancienne version de Git Flow, la ligne `[FLOW]` indique la
+commande directe de la copie vérifiée. Le script préserve Git et ses alias.
+Git Flow Next reste facultatif pour les commandes publiques.
+
+Après un changement de PC, `.\setup.ps1 -Repair` ou `-Full` peut réparer
+l’alias local généré si son interpréteur a disparu. Le mode de vérification
+porte sur les outils. Pour examiner l’alias seul avant toute écriture, utilise
+`python -B tools/tifore.py setup --repair --preview`. Les alias personnalisés
+ou multiples sont conservés. Aucune connexion GitHub automatique.
+
+Sur Linux et macOS, `bash setup.sh` prépare Git et Python. Les options
+`--check` et `--full` vérifient les outils ou ajoutent GitHub CLI et Git Flow Next.
 
 L’alias exécute les fichiers de la branche courante. Relis les scripts avant
 de les lancer. Tu peux aussi utiliser [Git directement](pull-requests.md).

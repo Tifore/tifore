@@ -14,7 +14,13 @@ PYTHON = (sys.executable, "-B")
 
 def run(*command, env=None):
     print("+", *command, flush=True)
-    subprocess.run(command, cwd=ROOT, check=True, env=env)
+    try:
+        subprocess.run(command, cwd=ROOT, check=True, env=env)
+    except FileNotFoundError:
+        raise SystemExit(f"Missing tool: {command[0]}. Run git tifore doctor.") from None
+    except subprocess.CalledProcessError as error:
+        print(f"Check failed (exit {error.returncode}). See the output above.", file=sys.stderr)
+        raise SystemExit(error.returncode) from None
 
 
 def tests():

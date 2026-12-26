@@ -87,9 +87,22 @@ def doctor(_args):
     check_repository()
     print("[OK] Python:", sys.version.split()[0])
     git_ok = report("Git", lambda: version_command("git", "--version"))
-    for name in ("cmake", "ctest", "clang-format", "gh"):
-        tool = os.environ.get("TIFORE_CMAKE", "cmake") if name == "cmake" else name
-        report(name, lambda: version_command(tool, "--version"), required=False)
+    cmake = os.environ.get("TIFORE_CMAKE") or shutil.which("cmake") or "cmake"
+    ctest = Path(cmake).with_name("ctest.exe" if os.name == "nt" else "ctest")
+
+    def native_version(tool):
+        line = version_command(str(tool), "--version")
+        match = re.search(r"version (\d+)\.(\d+)\.(\d+)", line)
+        if not match or tuple(map(int, match.groups())) < (4, 5, 2):
+            raise ToolError(f"{line} (need 4.5.2+)")
+        return line
+
+    report("cmake", lambda: native_version(cmake), required=False)
+    report("ctest", lambda: native_version(ctest), required=False)
+    for name in ("ninja", "clang-format", "gh"):
+        report(name, lambda: version_command(name, "--version"), required=False)
+    if os.name == "nt":
+        print(r"Windows setup: .\setup.ps1 -Full -Check to inspect, .\setup.ps1 -Full to install.")
     print("CMake and CTest are needed for native tests. GitHub CLI is optional for local work.")
     return 0 if git_ok else 1
 
@@ -106,23 +119,64 @@ def alias_value():
     return "!" + shlex.quote(python) + " -B tools/tifore.py"
 
 
+def stale_alias(raw):
+    """Recognize only a generated local alias. Never evaluate shell text."""
+    if not raw.startswith("!") or any(c in raw for c in "\r\n"):
+        return False
+    try:
+        parts = shlex.split(raw[1:])
+    except ValueError:
+        return False
+    if not (len(parts) == 3 and parts[1:] == ["-B", "tools/tifore.py"]):
+        return False
+    if raw != "!" + shlex.join(parts):
+        return False
+    python = Path(parts[0])
+    if not python.is_absolute() or python.as_posix().startswith("//"):
+        return False
+    if not re.fullmatch(r"python(?:3(?:\.\d+)?)?(?:\.exe)?", python.name, re.I):
+        return False
+    return not python.exists()
+
+
 def setup(args):
     check_repository()
     desired = alias_value()
-    existing = git("config", "--get-all", "alias.tifore", check=False).stdout.splitlines()
-    if existing and existing != [desired]:
-        raise ToolError("An alias named tifore already exists. Review git config --show-origin --get-all alias.tifore yourself; it will not be overwritten.")
-    if existing:
-        print("Setup is already complete.")
+    key = "alias.tifore"
+
+    def read(local=False):
+        result = git("config", *(["--local"] if local else []), "--get-all", key, check=False)
+        if result.returncode not in (0, 1):
+            raise ToolError("Cannot read Git configuration.")
+        return result.stdout.splitlines()
+
+    existing = read()
+    if existing == [desired] and read(True) == existing:
+        print("[OK] Local git tifore alias already configured.")
         return 0
+    if existing:
+        if not (args.repair and len(existing) == 1 and read(True) == existing
+                and stale_alias(existing[0])):
+            raise ToolError("Existing alias preserved. Inspect git config --show-origin --get-all "
+                            "alias.tifore. For a missing interpreter use setup --repair --preview.")
+        print("Replace obsolete local alias:", existing[0])
     print(f"Install local Git alias: {desired}")
+    if args.check:
+        return 3  # Valid change pending, distinct from an error.
     if args.preview:
         print("Preview only. No configuration changed.")
         return 0
     if not args.yes and not confirm("Apply these local configuration changes?"):
         print("Cancelled. No configuration changed.")
         return 0
-    git("config", "--local", "alias.tifore", desired)
+    if read() != existing or read(True) != existing:
+        raise ToolError("Git configuration changed. Review it again.")
+    if existing:
+        git("config", "--local", "--fixed-value", "--replace-all", key, desired, existing[0])
+    else:
+        git("config", "--local", key, desired)
+    if read() != [desired] or read(True) != [desired]:
+        raise ToolError("Cannot verify the local alias.")
     print("Ready. Run: git tifore doctor")
     return 0
 
@@ -356,7 +410,12 @@ def parser():
     actions(p)
     actions(command("ready", workflow.ready, "Mark your draft ready for review"))
     actions(command("cleanup", workflow.cleanup, "Remove the current local topic after a verified merge"))
-    actions(command("setup", setup, "Install this local Git alias"))
+    p = command("setup", setup, "Install this local Git alias")
+    p.add_argument("--repair", action="store_true", help="Replace a generated alias with a missing Python")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true", help="Inspect only. Exit 3 if a change is needed")
+    mode.add_argument("--preview", action="store_true", help="Preview without changing Git config")
+    mode.add_argument("--yes", action="store_true", help="Approve the local change")
     command("doctor", doctor, "Check the local development tools")
     p = command("verify", verify, "Run a selection of local checks")
     choice = p.add_mutually_exclusive_group()

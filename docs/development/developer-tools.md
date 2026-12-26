@@ -4,12 +4,50 @@
 
 ## Setup
 
-From a trusted checkout, use `.\setup.ps1 -Check` then `.\setup.ps1` on Windows.
-On Linux or macOS use `bash setup.sh --check` then `bash setup.sh`. Check mode
-does not install anything. Normal setup asks before installing missing tools
-and before writing a local Git alias. Python 3.11+ and Git are sufficient for
-the alias. `-Full` or `--full` also checks GitHub CLI and Git Flow Next and can
-offer to install them. Git Flow is optional for the public helper.
+Choose one command in a trusted Windows checkout.
+
+| Command | Scope |
+| --- | --- |
+| `.\setup.ps1` | Python 3.11+, Git and a repository-local `git tifore` alias |
+| `.\setup.ps1 -Full` | Also GitHub CLI, Git Flow Next, CMake and CTest 4.5.2+, Ninja, LLVM for clang-format and Visual Studio 18+ x64 C++ tools |
+| `.\setup.ps1 -Full -SkipNative` | Skip Visual Studio, CMake, Ninja and LLVM |
+| `.\setup.ps1 -Full -Check` | Report missing tools only, without installing anything |
+
+Setup uses WinGet for common tools, checks the Git Flow Next archive against
+its SHA-256, refreshes the session and adds missing tool folders to the user
+PATH where needed.
+
+### Windows C++ tools
+
+Run `.\setup.ps1 -Full` and check the target before answering `y`.
+Microsoft installers run in quiet mode. Downloads can be large and Windows
+may ask for elevation.
+
+- `[INSTALL]` downloads the stable Microsoft Build Tools bootstrapper.
+- `[MODIFY]` adds missing x64 C++ tools and the Windows SDK.
+- `[RECOVER]` retries an incomplete, unambiguous stable Build Tools 18
+  installation at the registered path and tries modifying it if needed.
+  Setup verifies Microsoft signatures before launching the installers.
+- If the installation remains incomplete, type `REPAIR` to allow one repair.
+  This may reset local settings. Enter stops the procedure. Setup never
+  uninstalls an instance automatically.
+- `[RESTART]` means you must restart Windows and rerun the same command.
+  `[REVIEW]` or `[BLOCKED]` indicates a problem. Look for the local log
+  path on the `[LOG]` line if available.
+
+`.\setup.ps1 -Full -Check` checks the inventory and SDK files without installing.
+Use `git tifore test` to verify a real build and run tests.
+
+If Git resolves a legacy Git Flow, the `[FLOW]` line shows the direct command
+for the verified binary. Setup leaves Git and custom aliases unchanged.
+
+Use `.\setup.ps1 -Repair` or `-Full` after moving a checkout. Only a generated
+local alias pointing at a missing Python interpreter can be replaced. Inspect
+it with `python -B tools/tifore.py setup --repair --preview`. Setup preserves
+custom aliases and never signs in to GitHub.
+
+On Linux or macOS use `bash setup.sh`. Use `--check` for inspection and
+`--full` to include GitHub CLI and Git Flow Next. Git Flow is optional for the public helper.
 
 With Python available, `python -B tools/tifore.py setup` installs the alias directly.
 Use `python3` on Unix. The alias runs code from your current checkout. Review
